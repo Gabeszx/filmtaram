@@ -42,7 +42,7 @@ main{max-width:1240px;margin:auto;padding:16px max(4vw,16px) 64px}
 .cover em{position:absolute;left:8cqi;bottom:7cqi;right:8cqi;font:600 max(12px,7cqi)/1.2 Figtree,sans-serif}
 .st{display:inline-flex;align-items:center;gap:6px}.st::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
 footer{margin-top:48px;font-size:14px;color:var(--soft)}footer a{color:inherit}
-#rej{margin-top:32px;color:var(--soft);font-size:15px}.film .cl{color:var(--hit);font-weight:600}
+#rej{margin-top:32px;color:var(--soft);font-size:15px}.cell{display:flex;flex-direction:column;gap:8px}.cell select{font-size:15px}.film .cl{color:var(--hit);font-weight:600}
 #msg{padding:48px 0;text-align:center;color:var(--soft)}
 </style>
 <main><div class="chips" id="chips"></div><p id="stale" hidden>Nem érem el a mentett listát, lehet, hogy régebbi adatokat látsz.</p><div class="grid" id="grid"></div><p id="rej" hidden></p><p id="msg">Betöltöm a filmjeidet…</p>
@@ -69,7 +69,7 @@ textarea{min-height:84px;resize:vertical}.lk{display:grid;grid-template-columns:
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const ST={'Megnézendő':'#2f8fe0','Imádtam':'#e0218a','Tetszett':'#14a38b','Láttam':'#8d8086','Nem tetszett':'#ef7d1a','Utáltam':'#7a1f2b'},SK=Object.keys(ST);
+const ST={'Megnézendő':'#2f8fe0','Imádtam':'#e0218a','Tetszett':'#14a38b','Láttam':'#8d8086','Jelöletlen':'#d8a800','Nem tetszett':'#ef7d1a','Utáltam':'#7a1f2b'},SK=Object.keys(ST);
 const PAL=[['#d3152f','#ffc928','#fff'],['#ffc928','#d3152f','#210a12'],['#0c7c8c','#ff9eb0','#fff'],['#ff9eb0','#d3152f','#210a12'],['#24408e','#ff7a3d','#fff'],['#ff7a3d','#24408e','#210a12'],['#7b1550','#ffb3c4','#fff'],['#bfe3e0','#0c7c8c','#210a12']];
 const SH=['width:110%;aspect-ratio:1;border-radius:50%;right:-35%;bottom:-18%','width:100%;height:42%;left:0;bottom:0;border-radius:100% 0 0 0','width:78%;height:78%;left:38%;top:52%;transform:rotate(38deg)','width:120%;height:26%;left:-10%;bottom:14%;transform:rotate(-14deg)'];
 let films=[],kulcs='',loaded=false,utolso=0,tolt=false,hits=[],flt='',cur=null,mode='',form=null,kep=null,sure=false,busy=false;
@@ -87,14 +87,18 @@ function cover(f){
 const stat=s=>`<span class="st" style="--c:${ST[s]||'#888'}">${esc(s)}</span>`;
 function toast(t){const e=$('toast');e.textContent=t;e.hidden=false;try{e.hidePopover();}catch{}try{e.showPopover();e.style.margin=0;e.style.top='auto';e.style.right='auto'}catch{}clearTimeout(toast.t);toast.t=setTimeout(()=>{e.hidden=true},4000)}
 const why=e=>e?.message||'Nem sikerült. Próbáld újra.';
+const kartya=f=>`<div class="cell" id="k-${esc(f.id)}"><button class="film" data-id="${esc(f.id)}">${cover(f)}<b>${esc(f.title)}</b><small>${esc([f.year,f.director].filter(Boolean).join(', '))}</small><small>${stat(f.status)}</small>${f.rec==='Claude'?'<small class="cl">Claude ajánlotta</small>':''}</button>${f.status==='Jelöletlen'?`<select data-q="${esc(f.id)}" aria-label="${esc(f.title)} jelölése"><option value="">Jelöld meg…</option>${SK.filter(s=>s!=='Jelöletlen').map(s=>`<option>${s}</option>`).join('')}</select>`:''}</div>`;
+let sor=Promise.resolve(),varo=0;
+function jelol(id,s){const f=films.find(x=>x.id===id);if(!f||!s)return;const o=f.status;f.status=s;draw();varo++;
+ sor=sor.then(()=>hiv('statusz',{id,status:s})).catch(e=>{f.status=o;draw();toast(why(e))}).then(()=>{varo--})}
 function draw(){
  const q=norm($('q').value).split(/\s+/).filter(Boolean);
  const hit=films.filter(f=>{const h=norm([f.title,f.orig,f.director,f.about,f.note,f.year].join(' '));return q.every(w=>h.includes(w))});
  const rossz=f=>f.status==='Nem tetszett'||f.status==='Utáltam',rejt=!q.length?hit.filter(rossz).length:0,cl=f=>f.rec==='Claude',ca=f=>cl(f)&&(!rejt||!rossz(f));
- $('chips').innerHTML=[['',q.length?'Mind':'Filmjeim',hit.length-rejt],['Claude','Claude ajánlotta',hit.filter(ca).length],...SK.map(s=>[s,s,hit.filter(f=>f.status===s).length])].map(([v,l,n])=>`<button data-f="${v}" aria-pressed="${flt===v}">${SK.includes(v)?stat(l):l} ${n}</button>`).join('');
+ $('chips').innerHTML=[['',q.length?'Mind':'Filmjeim',hit.length-rejt],['Claude','Claude ajánlotta',hit.filter(ca).length],...SK.map(s=>[s,s,hit.filter(f=>f.status===s).length]).filter(c=>c[0]!=='Jelöletlen'||c[2]||flt==='Jelöletlen')].map(([v,l,n])=>`<button data-f="${v}" aria-pressed="${flt===v}">${SK.includes(v)?stat(l):l} ${n}</button>`).join('');
  const s=$('sort').value,rk=f=>{const i=SK.indexOf(f.status);return i<0?9:i},ti=(a,b)=>String(a.title).localeCompare(String(b.title),'hu',{numeric:true});
  const r=hit.filter(f=>flt==='Claude'?ca(f):flt?f.status===flt:!rejt||!rossz(f)).sort((a,b)=>s==='title'?ti(a,b):s==='new'?(b.year||0)-(a.year||0)||ti(a,b):s==='old'?(a.year||9999)-(b.year||9999)||ti(a,b):rk(a)-rk(b)||(a.order||0)-(b.order||0));
- $('grid').innerHTML=r.map(f=>`<button class="film" data-id="${esc(f.id)}">${cover(f)}<b>${esc(f.title)}</b><small>${esc([f.year,f.director].filter(Boolean).join(', '))}</small><small>${stat(f.status)}</small>${cl(f)?'<small class="cl">Claude ajánlotta</small>':''}</button>`).join('');
+ $('grid').innerHTML=r.map(kartya).join('');
  const n=films.filter(f=>!f.cover).length;if(!tolt){$('fill').hidden=!n;$('fill').textContent='Hiányzó borítók letöltése ('+n+')'}
  $('rej').hidden=flt||!rejt;$('rej').textContent=rejt+' film, ami nem tetszett, itt nem látszik. A „Nem tetszett” és az „Utáltam” gombbal előhívhatod őket, és kereséskor is megjelennek.';
  $('msg').hidden=r.length>0;if(loaded&&!r.length)$('msg').textContent=films.length?'Nincs ilyen film a listádon.':'Még üres a polc. Az „Új film” gombbal veheted fel az elsőt.';
@@ -164,11 +168,12 @@ async function setSt(s){const f=films.find(x=>x.id===cur);if(!f||f.status===s||b
 async function del(){const f=films.find(x=>x.id===cur);if(!sure){sure=true;return view()}if(busy)return;busy=true;try{await hiv('torol',{id:f.id});films=films.filter(x=>x!==f);$('dlg').close();draw();toast('Töröltem: '+f.title)}catch(e){toast(why(e))}busy=false}
 async function fill(){
  if(tolt)return;tolt=true;const b=$('fill'),w=films.filter(f=>!f.cover);let jo=0,i=0,baj='';b.disabled=true;
- for(const f of w){b.textContent=`Letöltöm: ${++i} / ${w.length}`;try{const r=await hiv('borito',{id:f.id});if(r){const x=films.find(y=>y.id===f.id);if(x)Object.assign(x,r);jo++;if(!busy)draw()}}catch(e){baj=why(e);break}}
+ for(const f of w){b.textContent=`Letöltöm: ${++i} / ${w.length}`;try{const r=await hiv('borito',{id:f.id});if(r){const x=films.find(y=>y.id===f.id);if(x)Object.assign(x,r);jo++;const k=$('k-'+f.id);if(k&&x&&!k.contains(document.activeElement))k.outerHTML=kartya(x)}}catch(e){baj=why(e);break}}
  tolt=false;b.disabled=false;draw();toast(baj||(jo===w.length?`Megvan mind a ${jo} borító.`:`${jo} borító megvan, ${w.length-jo} filmhez nem találtam biztosat. Ezeket a Szerkesztésnél választhatod ki.`))}
 const blank=()=>({status:'Megnézendő',links:[]});
 function leave(){if(busy)return;clear_();if(cur)view();else $('dlg').close()}
 $('grid').onclick=e=>{const b=e.target.closest('[data-id]');if(b){cur=b.dataset.id;sure=false;view()}};
+$('grid').onchange=e=>{if(e.target.dataset.q)jelol(e.target.dataset.q,e.target.value)};
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){flt=b.dataset.f;draw()}};
 $('q').oninput=$('sort').onchange=draw;
 $('fill').onclick=fill;
@@ -191,7 +196,7 @@ async function betolt(){
  try{films=await hiv('lista');loaded=true;utolso=Date.now();tar.set(kulcs);if(mode==='belep')$('dlg').close();$('stale').hidden=true;draw()}
  catch(e){if(e.belepes)return;if(mode==='belep')$('dlg').close();if(loaded)$('stale').hidden=false;else $('msg').textContent=why(e)}}
 // Ha más eszközön is szerkeszted, visszatéréskor frissül.
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded&&!mode&&!busy&&!tolt&&Date.now()-utolso>60000)betolt()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded&&!mode&&!busy&&!tolt&&!varo&&Date.now()-utolso>60000)betolt()});
 kulcs=tar.get();draw();$('msg').hidden=false;betolt();
 }
 </script></body></html>

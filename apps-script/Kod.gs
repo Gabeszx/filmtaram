@@ -9,7 +9,7 @@ const LAP = 'Filmek';
 // A táblázat oszlopai ebben a sorrendben.
 const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order', 'rec'];
 const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend', 'Ajánlotta'];
-const STATUSZOK = ['Megnézendő', 'Imádtam', 'Tetszett', 'Láttam', 'Nem tetszett', 'Utáltam'];
+const STATUSZOK = ['Megnézendő', 'Imádtam', 'Tetszett', 'Láttam', 'Jelöletlen', 'Nem tetszett', 'Utáltam'];
 const KEP = 'https://image.tmdb.org/t/p/w342';
 
 function doGet() {
@@ -89,12 +89,13 @@ function filmme_(r) {
   f.order = Number(f.order) || 0;
   return f;
 }
-/** Az Ajanlatok.gs új filmjeit egyszer felveszi. Ami egyszer bekerült, azt törlés után sem teszi vissza. */
+/** Az ajanlatok() és a driveLista() új filmjeit egyszer felveszi, a meglévőkhöz a videólinket teszi hozzá. Ami egyszer bekerült, azt törlés után sem teszi vissza. */
 function ajanlatokBe_() {
-  if (typeof ajanlatok !== 'function') return;
+  const D = typeof driveLista === 'function' ? driveLista() : { filmek: [], linkek: {} };
   const p = PropertiesService.getScriptProperties();
   const kesz = JSON.parse(p.getProperty('AJANLOTT') || '[]');
-  const a = ajanlatok(), uj = a.filmek.filter(f => kesz.indexOf(f.id) < 0);
+  const a = typeof ajanlatok === 'function' ? ajanlatok() : { korabbiak: [], filmek: [] };
+  const uj = a.filmek.concat(D.filmek).filter(f => kesz.indexOf(f.id) < 0);
   if (!uj.length) return;
   zarral_(() => {
     if (p.getProperty('AJANLOTT') !== (kesz.length ? JSON.stringify(kesz) : null)) return; // közben más már felvette
@@ -103,8 +104,22 @@ function ajanlatokBe_() {
     l.getRange(1, MEZOK.length, l.getMaxRows(), 1).setNumberFormat('@');
     if (!kesz.length) van.forEach((f, i) => { if (a.korabbiak.indexOf(f.id) >= 0) l.getRange(i + 2, MEZOK.length).setValue('Claude'); });
     const cim = f => [norm_(f.orig), norm_(f.title)].filter(String);
-    const sorok = uj.filter(f => !van.some(v => v.id === f.id || cim(v).some(c => cim(f).indexOf(c) >= 0)))
-      .map((f, i) => sorra_(Object.assign({ status: 'Megnézendő', links: [], cover: '', tmdb: '', order: Date.now() + i, rec: 'Claude' }, f)));
+    const linkel = (i, links) => {
+      const uj2 = (links || []).filter(x => !van[i].links.some(y => y.url === x.url));
+      if (!uj2.length) return;
+      van[i].links = van[i].links.concat(uj2);
+      l.getRange(i + 2, MEZOK.indexOf('links') + 1).setValue(JSON.stringify(van[i].links));
+    };
+    if (!kesz.some(x => /^d\d/.test(x))) Object.keys(D.linkek).forEach(id => {
+      const i = van.findIndex(f => f.id === id);
+      if (i >= 0) linkel(i, D.linkek[id]);
+    });
+    const sorok = [];
+    uj.forEach((f, n) => {
+      const i = van.findIndex(v => v.id === f.id || ((!v.year || !f.year || Math.abs(v.year - f.year) < 3) && cim(v).some(c => cim(f).indexOf(c) >= 0)));
+      if (i >= 0) linkel(i, f.links);
+      else sorok.push(sorra_(Object.assign({ status: 'Megnézendő', links: [], cover: '', tmdb: '', order: Date.now() + n, rec: 'Claude' }, f)));
+    });
     if (sorok.length) {
       const s = l.getLastRow() + 1;
       if (s + sorok.length - 1 > l.getMaxRows()) l.insertRowsAfter(l.getMaxRows(), sorok.length + 50);
@@ -201,7 +216,8 @@ function parosit_(f) {
   };
   const sor = jelolt.filter(m => m.poster_path).map(m => ({ m: m, p: pont(m) })).filter(x => x.p >= 2).sort((a, b) => b.p - a.p).slice(0, 4);
   const kell = String(f.director || '').split(',').map(norm_).filter(String);
-  if (!kell.length) return sor.length && sor[0].p >= 8 ? sor[0].m : null;
+  // Rendező nélkül: egyező cím és közeli év, vagy egyetlen, évre is stimmelő találat.
+  if (!kell.length) return sor.length && (sor[0].p >= 7 || (sor.length === 1 && jelolt.length < 4 && ev_(sor[0].m) && Math.abs(ev_(sor[0].m) - f.year) <= 1)) ? sor[0].m : null;
   for (let i = 0; i < sor.length; i++) {
     const r = rendezok_(tmdb_('/movie/' + sor[i].m.id, { append_to_response: 'credits' })).map(norm_);
     if (kell.some(k => r.indexOf(k) >= 0)) return sor[i].m;
@@ -211,15 +227,18 @@ function parosit_(f) {
 /** Egy film hiányzó borítóját keresi meg és menti. A meglévőt nem írja felül. */
 function borito_(a) {
   const l = lap_(), f = olvas_(l, sorSzam_(l, a.id));
-  if (f.cover) return { cover: f.cover, tmdb: f.tmdb };
+  if (f.cover) return f;
   const m = parosit_(f);
   if (!m) return null;
+  // Ami üres (rendező, leírás, eredeti cím, év), azt is kitölti; a meglévőt nem írja át.
   const uj = { cover: KEP + m.poster_path, tmdb: String(m.id) };
+  if (!f.director || !f.about || !f.orig || !f.year) { const r = reszlet_({ tmdb: m.id }); ['director', 'about', 'orig', 'year'].forEach(k => { uj[k] = r[k]; }); }
   return zarral_(() => {
     const s = sorSzam_(l, a.id), most = olvas_(l, s);
-    if (most.cover) return { cover: most.cover, tmdb: most.tmdb };
-    l.getRange(s, MEZOK.indexOf('cover') + 1, 1, 2).setValues([[uj.cover, uj.tmdb]]);
-    return uj;
+    if (most.cover) return most;
+    Object.keys(uj).forEach(k => { if (!most[k]) most[k] = uj[k]; });
+    l.getRange(s, 1, 1, MEZOK.length).setValues([sorra_(most)]);
+    return most;
   });
 }
 function keres_(a) {
