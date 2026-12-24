@@ -7,8 +7,8 @@
  */
 const LAP = 'Filmek';
 // A táblázat oszlopai ebben a sorrendben.
-const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order'];
-const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend'];
+const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order', 'rec'];
+const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend', 'Ajánlotta'];
 const STATUSZOK = ['Megnézendő', 'Imádtam', 'Tetszett', 'Láttam', 'Nem tetszett', 'Utáltam'];
 const KEP = 'https://image.tmdb.org/t/p/w342';
 
@@ -89,7 +89,32 @@ function filmme_(r) {
   f.order = Number(f.order) || 0;
   return f;
 }
+/** Az Ajanlatok.gs új filmjeit egyszer felveszi. Ami egyszer bekerült, azt törlés után sem teszi vissza. */
+function ajanlatokBe_() {
+  if (typeof ajanlatok !== 'function') return;
+  const p = PropertiesService.getScriptProperties();
+  const kesz = JSON.parse(p.getProperty('AJANLOTT') || '[]');
+  const a = ajanlatok(), uj = a.filmek.filter(f => kesz.indexOf(f.id) < 0);
+  if (!uj.length) return;
+  zarral_(() => {
+    if (p.getProperty('AJANLOTT') !== (kesz.length ? JSON.stringify(kesz) : null)) return; // közben más már felvette
+    const l = lap_(), n = l.getLastRow() - 1, van = n < 1 ? [] : l.getRange(2, 1, n, MEZOK.length).getValues().map(filmme_);
+    l.getRange(1, 1, 1, MEZOK.length).setValues([FEJLEC]);
+    l.getRange(1, MEZOK.length, l.getMaxRows(), 1).setNumberFormat('@');
+    if (!kesz.length) van.forEach((f, i) => { if (a.korabbiak.indexOf(f.id) >= 0) l.getRange(i + 2, MEZOK.length).setValue('Claude'); });
+    const cim = f => [norm_(f.orig), norm_(f.title)].filter(String);
+    const sorok = uj.filter(f => !van.some(v => v.id === f.id || cim(v).some(c => cim(f).indexOf(c) >= 0)))
+      .map((f, i) => sorra_(Object.assign({ status: 'Megnézendő', links: [], cover: '', tmdb: '', order: Date.now() + i, rec: 'Claude' }, f)));
+    if (sorok.length) {
+      const s = l.getLastRow() + 1;
+      if (s + sorok.length - 1 > l.getMaxRows()) l.insertRowsAfter(l.getMaxRows(), sorok.length + 50);
+      l.getRange(s, 1, sorok.length, MEZOK.length).setNumberFormat('@').setValues(sorok);
+    }
+    p.setProperty('AJANLOTT', JSON.stringify(kesz.concat(uj.map(f => f.id))));
+  });
+}
 function lista_() {
+  ajanlatokBe_();
   const l = lap_(), n = l.getLastRow() - 1;
   return n < 1 ? [] : l.getRange(2, 1, n, MEZOK.length).getValues().map(filmme_).filter(f => f.id && f.title);
 }
@@ -121,10 +146,10 @@ function ment_(a) {
     const l = lap_();
     if (a.id) {
       const s = sorSzam_(l, a.id), regi = olvas_(l, s);
-      f.id = regi.id; f.order = regi.order;
+      f.id = regi.id; f.order = regi.order; f.rec = regi.rec;
       l.getRange(s, 1, 1, MEZOK.length).setValues([sorra_(f)]);
     } else {
-      f.id = Utilities.getUuid(); f.order = Date.now();
+      f.id = Utilities.getUuid(); f.order = Date.now(); f.rec = '';
       const s = l.getLastRow() + 1;
       if (s > l.getMaxRows()) l.insertRowsAfter(l.getMaxRows(), 50);
       l.getRange(s, 1, 1, MEZOK.length).setNumberFormat('@').setValues([sorra_(f)]);
