@@ -34,6 +34,8 @@ function telepites() {
     p.setProperty('TABLAZAT_ID', ss.getId());
   }
   Logger.log('Táblázat: ' + SpreadsheetApp.openById(p.getProperty('TABLAZAT_ID')).getUrl());
+  // Ha hiányzik az e-mail-cím engedélye, itt kéri a Google.
+  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL, ['https://www.googleapis.com/auth/userinfo.email']);
   Logger.log(tulaj_() ? 'Google-belépés: rendben' : 'Google-belépés: nem sikerült azonosítani a fiókot');
   if (!p.getProperty('TMDB_KULCS')) { Logger.log('HIÁNYZIK: TMDB_KULCS'); return; }
   try { tmdb_('/configuration', {}); Logger.log('TMDB-kulcs: rendben'); } catch (e) { Logger.log(e.message); }
