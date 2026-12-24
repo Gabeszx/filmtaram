@@ -1,0 +1,207 @@
+/**
+ * Filmtáram – szerveroldal.
+ * Beállítás: Projektbeállítások → Script-tulajdonságok:
+ *   TMDB_KULCS  a themoviedb.org API-kulcsa (v3 kulcs vagy v4 token)
+ *   JELSZO      az app belépési jelszava (legalább 8 karakter)
+ * Utána futtasd egyszer a telepites() függvényt.
+ */
+const LAP = 'Filmek';
+// A táblázat oszlopai ebben a sorrendben.
+const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order'];
+const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend'];
+const STATUSZOK = ['Megnézendő', 'Imádtam', 'Tetszett', 'Láttam', 'Nem tetszett', 'Utáltam'];
+const KEP = 'https://image.tmdb.org/t/p/w342';
+
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Filmtáram')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL); // a GitHubos keret miatt kell
+}
+
+/** Egyszer futtasd: létrehozza a táblázatot, és betölti a kezdő listát. Újra futtatva semmit nem ír felül. */
+function telepites() {
+  const p = PropertiesService.getScriptProperties();
+  if (!p.getProperty('TABLAZAT_ID')) {
+    const ss = SpreadsheetApp.create('Filmtáram adatok');
+    const l = ss.getSheets()[0].setName(LAP);
+    l.getRange(1, 1, l.getMaxRows(), MEZOK.length).setNumberFormat('@');
+    l.getRange(1, 1, 1, MEZOK.length).setValues([FEJLEC]).setFontWeight('bold');
+    l.setFrozenRows(1);
+    const sorok = kezdoLista().map(sorra_);
+    l.getRange(2, 1, sorok.length, MEZOK.length).setValues(sorok);
+    SpreadsheetApp.flush();
+    p.setProperty('TABLAZAT_ID', ss.getId());
+  }
+  Logger.log('Táblázat: ' + SpreadsheetApp.openById(p.getProperty('TABLAZAT_ID')).getUrl());
+  Logger.log((p.getProperty('JELSZO') || '').length >= 8 ? 'Jelszó: rendben' : 'HIÁNYZIK vagy túl rövid: JELSZO (legalább 8 karakter)');
+  if (!p.getProperty('TMDB_KULCS')) { Logger.log('HIÁNYZIK: TMDB_KULCS'); return; }
+  try { tmdb_('/configuration', {}); Logger.log('TMDB-kulcs: rendben'); } catch (e) { Logger.log(e.message); }
+}
+
+/** Az oldal egyetlen belépési pontja. Minden hívás jelszót kér. */
+function hivas(jelszo, muvelet, adat) {
+  const p = PropertiesService.getScriptProperties(), c = CacheService.getScriptCache();
+  const jo = p.getProperty('JELSZO') || '';
+  if (jo.length < 8) return { hiba: 'Nincs beállítva a JELSZO script-tulajdonság (legalább 8 karakter).' };
+  const rossz = Number(c.get('rossz') || 0);
+  if (rossz >= 20) return { hiba: 'Túl sok hibás próbálkozás. Próbáld újra 10 perc múlva.', belepes: true };
+  if (String(jelszo) !== jo) {
+    if (jelszo) c.put('rossz', String(rossz + 1), 600);
+    return { hiba: jelszo ? 'Hibás jelszó.' : '', belepes: true };
+  }
+  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_ };
+  if (!Object.prototype.hasOwnProperty.call(M, muvelet)) return { hiba: 'Ismeretlen művelet.' };
+  try { return { ok: M[muvelet](adat || {}) }; } catch (e) { return { hiba: e.message }; }
+}
+
+// ---------- Táblázat ----------
+function lap_() {
+  const id = PropertiesService.getScriptProperties().getProperty('TABLAZAT_ID');
+  if (!id) throw new Error('Előbb futtasd a telepites() függvényt.');
+  const l = SpreadsheetApp.openById(id).getSheetByName(LAP);
+  if (!l) throw new Error('Nem találom a „' + LAP + '” lapot a táblázatban.');
+  return l;
+}
+/** Ami képletnek látszik, az is szövegként kerüljön a cellába. */
+function szoveg_(v) { const s = v == null ? '' : String(v); return /^[=+\-@']/.test(s) ? "'" + s : s; }
+function sorra_(f) { return MEZOK.map(k => szoveg_(k === 'links' ? JSON.stringify(f.links || []) : f[k])); }
+function filmme_(r) {
+  const f = {};
+  MEZOK.forEach((k, i) => { f[k] = String(r[i] == null ? '' : r[i]); });
+  try { f.links = JSON.parse(f.links || '[]'); } catch (e) { f.links = []; }
+  if (!Array.isArray(f.links)) f.links = [];
+  f.year = Number(f.year) || null;
+  f.order = Number(f.order) || 0;
+  return f;
+}
+function lista_() {
+  const l = lap_(), n = l.getLastRow() - 1;
+  return n < 1 ? [] : l.getRange(2, 1, n, MEZOK.length).getValues().map(filmme_).filter(f => f.id && f.title);
+}
+function sorSzam_(l, id) {
+  const n = l.getLastRow() - 1;
+  const i = n < 1 ? -1 : l.getRange(2, 1, n, 1).getValues().findIndex(r => String(r[0]) === String(id));
+  if (i < 0) throw new Error('Ez a film már nincs a listában.');
+  return i + 2;
+}
+function olvas_(l, sor) { return filmme_(l.getRange(sor, 1, 1, MEZOK.length).getValues()[0]); }
+function zarral_(fn) {
+  const z = LockService.getScriptLock();
+  if (!z.tryLock(15000)) throw new Error('Épp egy másik mentés fut. Próbáld újra.');
+  try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { z.releaseLock(); }
+}
+function ment_(a) {
+  const f = {};
+  ['title', 'orig', 'director', 'about', 'note', 'cover', 'tmdb'].forEach(k => { f[k] = String(a[k] || '').trim(); });
+  if (!f.title) throw new Error('A címet add meg.');
+  if (a.year && !/^(18|19|20)\d\d$/.test(String(a.year))) throw new Error('Az év négy számjegy legyen.');
+  f.year = a.year ? Number(a.year) : '';
+  if (STATUSZOK.indexOf(a.status) < 0) throw new Error('Ismeretlen státusz.');
+  f.status = a.status;
+  f.links = (Array.isArray(a.links) ? a.links : []).slice(0, 30)
+    .map(x => ({ label: String(x.label || '').slice(0, 100), url: String(x.url || '') })).filter(x => /^https:\/\//i.test(x.url));
+  if (f.cover && !/^https:\/\//i.test(f.cover) && !/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(f.cover)) throw new Error('Érvénytelen borító.');
+  if (f.cover.length > 49000) throw new Error('Túl nagy a borítókép.');
+  return zarral_(() => {
+    const l = lap_();
+    if (a.id) {
+      const s = sorSzam_(l, a.id), regi = olvas_(l, s);
+      f.id = regi.id; f.order = regi.order;
+      l.getRange(s, 1, 1, MEZOK.length).setValues([sorra_(f)]);
+    } else {
+      f.id = Utilities.getUuid(); f.order = Date.now();
+      const s = l.getLastRow() + 1;
+      if (s > l.getMaxRows()) l.insertRowsAfter(l.getMaxRows(), 50);
+      l.getRange(s, 1, 1, MEZOK.length).setNumberFormat('@').setValues([sorra_(f)]);
+    }
+    f.year = f.year || null;
+    return f;
+  });
+}
+function statusz_(a) {
+  if (STATUSZOK.indexOf(a.status) < 0) throw new Error('Ismeretlen státusz.');
+  return zarral_(() => { const l = lap_(); l.getRange(sorSzam_(l, a.id), MEZOK.indexOf('status') + 1).setValue(a.status); return true; });
+}
+function torol_(a) { return zarral_(() => { const l = lap_(); l.deleteRow(sorSzam_(l, a.id)); return true; }); }
+
+// ---------- TMDB ----------
+function tmdb_(ut, q) {
+  const k = PropertiesService.getScriptProperties().getProperty('TMDB_KULCS');
+  if (!k) throw new Error('Nincs beállítva a TMDB_KULCS script-tulajdonság.');
+  const v4 = k.trim().indexOf('ey') === 0, par = Object.assign({}, q);
+  if (!v4) par.api_key = k.trim();
+  const url = 'https://api.themoviedb.org/3' + ut + '?' + Object.keys(par)
+    .filter(x => par[x] !== '' && par[x] != null).map(x => encodeURIComponent(x) + '=' + encodeURIComponent(par[x])).join('&');
+  let r;
+  // A hálózati hiba szövegében benne lehet a kulcsos cím, ezért nem adjuk tovább.
+  try { r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: v4 ? { Authorization: 'Bearer ' + k.trim() } : {} }); }
+  catch (e) { throw new Error('A TMDB most nem érhető el. Próbáld újra később.'); }
+  const kod = r.getResponseCode();
+  if (kod === 401) throw new Error('A TMDB nem fogadta el a kulcsot. Ellenőrizd a TMDB_KULCS értékét.');
+  if (kod !== 200) throw new Error('A TMDB hibát jelzett (' + kod + ').');
+  return JSON.parse(r.getContentText());
+}
+function norm_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function ev_(m) { return Number(String(m.release_date || '').slice(0, 4)) || null; }
+function rendezok_(m) { return ((m.credits && m.credits.crew) || []).filter(x => x.job === 'Director').map(x => x.name); }
+
+/** Csak akkor fogad el találatot, ha a rendező egyezik, vagy rendező híján a cím és az év is. */
+function parosit_(f) {
+  const latott = {}, jelolt = [];
+  [f.orig, f.title].filter((x, i, t) => x && t.indexOf(x) === i).forEach(q => {
+    (tmdb_('/search/movie', { query: q, language: 'hu-HU' }).results || []).slice(0, 20).forEach(m => {
+      if (!latott[m.id]) { latott[m.id] = 1; jelolt.push(m); }
+    });
+  });
+  const cimek = [norm_(f.orig), norm_(f.title)].filter(String);
+  const pont = m => {
+    const cim = cimek.indexOf(norm_(m.original_title)) >= 0 || cimek.indexOf(norm_(m.title)) >= 0;
+    const d = f.year && ev_(m) ? Math.abs(ev_(m) - f.year) : 9;
+    return (cim ? 5 : 0) + (d <= 2 ? 4 - d : 0);
+  };
+  const sor = jelolt.filter(m => m.poster_path).map(m => ({ m: m, p: pont(m) })).filter(x => x.p >= 2).sort((a, b) => b.p - a.p).slice(0, 4);
+  const kell = String(f.director || '').split(',').map(norm_).filter(String);
+  if (!kell.length) return sor.length && sor[0].p >= 8 ? sor[0].m : null;
+  for (let i = 0; i < sor.length; i++) {
+    const r = rendezok_(tmdb_('/movie/' + sor[i].m.id, { append_to_response: 'credits' })).map(norm_);
+    if (kell.some(k => r.indexOf(k) >= 0)) return sor[i].m;
+  }
+  return null;
+}
+/** Egy film hiányzó borítóját keresi meg és menti. A meglévőt nem írja felül. */
+function borito_(a) {
+  const l = lap_(), f = olvas_(l, sorSzam_(l, a.id));
+  if (f.cover) return { cover: f.cover, tmdb: f.tmdb };
+  const m = parosit_(f);
+  if (!m) return null;
+  const uj = { cover: KEP + m.poster_path, tmdb: String(m.id) };
+  return zarral_(() => {
+    const s = sorSzam_(l, a.id), most = olvas_(l, s);
+    if (most.cover) return { cover: most.cover, tmdb: most.tmdb };
+    l.getRange(s, MEZOK.indexOf('cover') + 1, 1, 2).setValues([[uj.cover, uj.tmdb]]);
+    return uj;
+  });
+}
+function keres_(a) {
+  const q = String(a.q || '').trim().slice(0, 200);
+  if (!q) return [];
+  return (tmdb_('/search/movie', { query: q, language: 'hu-HU' }).results || []).slice(0, 12).map(m => ({
+    tmdb: String(m.id), title: m.title, orig: m.original_title, year: ev_(m), cover: m.poster_path ? KEP + m.poster_path : ''
+  }));
+}
+function reszlet_(a) {
+  const m = tmdb_('/movie/' + szam_(a.tmdb), { language: 'hu-HU', append_to_response: 'credits' });
+  return { tmdb: String(m.id), title: m.title, orig: m.original_title, year: ev_(m), director: rendezok_(m).join(', '), about: m.overview || '', cover: m.poster_path ? KEP + m.poster_path : '' };
+}
+function szam_(x) { if (!/^\d{1,10}$/.test(String(x))) throw new Error('Érvénytelen TMDB-azonosító.'); return String(x); }
+/** Magyar streamingkínálat (a TMDB a JustWatch adatait adja) és közvetlen IMDb-azonosító. 12 óráig tárolja. */
+function hol_(a) {
+  const id = szam_(a.tmdb), c = CacheService.getScriptCache(), van = c.get('hol' + id);
+  if (van) return JSON.parse(van);
+  const m = tmdb_('/movie/' + id, { append_to_response: 'watch/providers,external_ids' });
+  const h = ((m['watch/providers'] || {}).results || {}).HU || {}, nev = t => (h[t] || []).map(x => x.provider_name);
+  const r = { elofizetes: nev('flatrate').concat(nev('free'), nev('ads')), berles: nev('rent').concat(nev('buy')).filter((x, i, t) => t.indexOf(x) === i), link: h.link || '', imdb: (m.external_ids || {}).imdb_id || '' };
+  c.put('hol' + id, JSON.stringify(r), 43200);
+  return r;
+}
