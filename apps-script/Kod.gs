@@ -7,8 +7,8 @@
  */
 const LAP = 'Filmek';
 // A táblázat oszlopai ebben a sorrendben.
-const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order', 'rec'];
-const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend', 'Ajánlotta'];
+const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order', 'rec', 'stream'];
+const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend', 'Ajánlotta', 'Streaming'];
 const STATUSZOK = ['Megnézendő', 'Imádtam', 'Tetszett', 'Láttam', 'Jelöletlen', 'Nem tetszett', 'Utáltam'];
 const KEP = 'https://image.tmdb.org/t/p/w342';
 
@@ -55,7 +55,7 @@ function hivas(jelszo, muvelet, adat) {
     const nem = jelszoHiba_(jelszo);
     if (nem) return nem;
   }
-  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_ };
+  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_, stream: stream_ };
   if (!Object.prototype.hasOwnProperty.call(M, muvelet)) return { hiba: 'Ismeretlen művelet.' };
   try { return { ok: M[muvelet](adat || {}) }; } catch (e) { return { hiba: e.message }; }
 }
@@ -103,8 +103,8 @@ function ajanlatokBe_() {
     if (p.getProperty('AJANLOTT') !== (kesz.length ? JSON.stringify(kesz) : null)) return; // közben más már felvette
     const l = lap_(), n = l.getLastRow() - 1, van = n < 1 ? [] : l.getRange(2, 1, n, MEZOK.length).getValues().map(filmme_);
     l.getRange(1, 1, 1, MEZOK.length).setValues([FEJLEC]);
-    l.getRange(1, MEZOK.length, l.getMaxRows(), 1).setNumberFormat('@');
-    if (!kesz.length) van.forEach((f, i) => { if (a.korabbiak.indexOf(f.id) >= 0) l.getRange(i + 2, MEZOK.length).setValue('Claude'); });
+    l.getRange(1, MEZOK.indexOf('rec') + 1, l.getMaxRows(), 1).setNumberFormat('@');
+    if (!kesz.length) van.forEach((f, i) => { if (a.korabbiak.indexOf(f.id) >= 0) l.getRange(i + 2, MEZOK.indexOf('rec') + 1).setValue('Claude'); });
     const cim = f => [norm_(f.orig), norm_(f.title)].filter(String);
     const linkel = (i, links) => {
       const uj2 = (links || []).filter(x => !van[i].links.some(y => y.url === x.url));
@@ -132,7 +132,9 @@ function ajanlatokBe_() {
 }
 function lista_() {
   ajanlatokBe_();
-  const l = lap_(), n = l.getLastRow() - 1;
+  const l = lap_();
+  if (l.getRange(1, MEZOK.length).getValue() !== FEJLEC[MEZOK.length - 1]) l.getRange(1, 1, 1, MEZOK.length).setValues([FEJLEC]); // új oszlop került be
+  const n = l.getLastRow() - 1;
   return n < 1 ? [] : l.getRange(2, 1, n, MEZOK.length).getValues().map(filmme_).filter(f => f.id && f.title);
 }
 function sorSzam_(l, id) {
@@ -163,10 +165,10 @@ function ment_(a) {
     const l = lap_();
     if (a.id) {
       const s = sorSzam_(l, a.id), regi = olvas_(l, s);
-      f.id = regi.id; f.order = regi.order; f.rec = regi.rec;
+      f.id = regi.id; f.order = regi.order; f.rec = regi.rec; f.stream = f.tmdb === regi.tmdb ? regi.stream : '';
       l.getRange(s, 1, 1, MEZOK.length).setValues([sorra_(f)]);
     } else {
-      f.id = Utilities.getUuid(); f.order = Date.now(); f.rec = '';
+      f.id = Utilities.getUuid(); f.order = Date.now(); f.rec = ''; f.stream = '';
       const s = l.getLastRow() + 1;
       if (s > l.getMaxRows()) l.insertRowsAfter(l.getMaxRows(), 50);
       l.getRange(s, 1, 1, MEZOK.length).setNumberFormat('@').setValues([sorra_(f)]);
@@ -235,6 +237,7 @@ function borito_(a) {
   // Ami üres (rendező, leírás, eredeti cím, év), azt is kitölti; a meglévőt nem írja át.
   const uj = { cover: KEP + m.poster_path, tmdb: String(m.id) };
   if (!f.director || !f.about || !f.orig || !f.year) { const r = reszlet_({ tmdb: m.id }); ['director', 'about', 'orig', 'year'].forEach(k => { uj[k] = r[k]; }); }
+  try { uj.stream = streamSzoveg_(hol_({ tmdb: m.id })); } catch (e) { uj.stream = ''; }
   return zarral_(() => {
     const s = sorSzam_(l, a.id), most = olvas_(l, s);
     if (most.cover) return most;
@@ -265,3 +268,15 @@ function hol_(a) {
   c.put('hol' + id, JSON.stringify(r), 43200);
   return r;
 }
+/** Az előfizetéssel vagy ingyen nézhető szolgáltatók vesszővel elválasztva, vagy kötőjel, ha nincs ilyen. */
+function streamSzoveg_(h) { return h.elofizetes.filter((x, i, t) => t.indexOf(x) === i).join(', ') || '-'; }
+/** Legfeljebb 10 film streamingadatát frissíti egyszerre. */
+function stream_(a) {
+  const kell = (Array.isArray(a.ids) ? a.ids : []).slice(0, 10).map(String), l = lap_(), uj = {};
+  lista0_(l).filter(f => kell.indexOf(f.id) >= 0 && f.tmdb).forEach(f => { uj[f.id] = streamSzoveg_(hol_({ tmdb: f.tmdb })); });
+  return zarral_(() => {
+    lista0_(l).forEach((f, i) => { if (uj[f.id] && uj[f.id] !== f.stream) l.getRange(i + 2, MEZOK.indexOf('stream') + 1).setValue(szoveg_(uj[f.id])); });
+    return uj;
+  });
+}
+function lista0_(l) { const n = l.getLastRow() - 1; return n < 1 ? [] : l.getRange(2, 1, n, MEZOK.length).getValues().map(filmme_); }

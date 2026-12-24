@@ -42,10 +42,10 @@ main{max-width:1240px;margin:auto;padding:16px max(4vw,16px) 64px}
 .cover em{position:absolute;left:8cqi;bottom:7cqi;right:8cqi;font:600 max(12px,7cqi)/1.2 Figtree,sans-serif}
 .st{display:inline-flex;align-items:center;gap:6px}.st::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
 footer{margin-top:48px;font-size:14px;color:var(--soft)}footer a{color:inherit}
-#rej{margin-top:32px;color:var(--soft);font-size:15px}.cell{display:flex;flex-direction:column;gap:8px}.cell select{font-size:15px}.film .cl{color:var(--hit);font-weight:600}
+#sbar{align-items:center;margin-bottom:20px}#rej{margin-top:32px;color:var(--soft);font-size:15px}.cell{display:flex;flex-direction:column;gap:8px}.cell select{font-size:15px}.film .cl{color:var(--hit);font-weight:600}
 #msg{padding:48px 0;text-align:center;color:var(--soft)}
 </style>
-<main><div class="chips" id="chips"></div><p id="stale" hidden>Nem érem el a mentett listát, lehet, hogy régebbi adatokat látsz.</p><div class="grid" id="grid"></div><p id="rej" hidden></p><p id="msg">Betöltöm a filmjeidet…</p>
+<main><div class="chips" id="chips"></div><div class="row" id="sbar" hidden><span id="sinfo"></span><button id="sfr">Streaming frissítése</button></div><p id="stale" hidden>Nem érem el a mentett listát, lehet, hogy régebbi adatokat látsz.</p><div class="grid" id="grid"></div><p id="rej" hidden></p><p id="msg">Betöltöm a filmjeidet…</p>
 <footer>A borítók és a filmadatok forrása a <a href="https://www.themoviedb.org/">TMDB</a>, a streamingkínálaté a <a href="https://www.justwatch.com/hu">JustWatch</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer></main>
 <style>
 dialog{width:min(760px,100vw);max-width:100vw;max-height:94dvh;border:0;border-radius:12px;padding:20px;background:var(--bg);color:var(--ink);overflow-y:auto}
@@ -87,19 +87,20 @@ function cover(f){
 const stat=s=>`<span class="st" style="--c:${ST[s]||'#888'}">${esc(s)}</span>`;
 function toast(t){const e=$('toast');e.textContent=t;e.hidden=false;try{e.hidePopover();}catch{}try{e.showPopover();e.style.margin=0;e.style.top='auto';e.style.right='auto'}catch{}clearTimeout(toast.t);toast.t=setTimeout(()=>{e.hidden=true},4000)}
 const why=e=>e?.message||'Nem sikerült. Próbáld újra.';
-const kartya=f=>`<div class="cell" id="k-${esc(f.id)}"><button class="film" data-id="${esc(f.id)}">${cover(f)}<b>${esc(f.title)}</b><small>${esc([f.year,f.director].filter(Boolean).join(', '))}</small><small>${stat(f.status)}</small>${f.rec==='Claude'?'<small class="cl">Claude ajánlotta</small>':''}</button>${f.status==='Jelöletlen'?`<select data-q="${esc(f.id)}" aria-label="${esc(f.title)} jelölése"><option value="">Jelöld meg…</option>${SK.filter(s=>s!=='Jelöletlen').map(s=>`<option>${s}</option>`).join('')}</select>`:''}</div>`;
-let sor=Promise.resolve(),varo=0;
+const kartya=f=>`<div class="cell" id="k-${esc(f.id)}"><button class="film" data-id="${esc(f.id)}">${cover(f)}<b>${esc(f.title)}</b><small>${esc([f.year,f.director].filter(Boolean).join(', '))}</small><small>${stat(f.status)}</small>${f.stream&&f.stream!=='-'?`<small>Nézhető: ${esc(f.stream)}</small>`:''}${f.rec==='Claude'?'<small class="cl">Claude ajánlotta</small>':''}</button>${f.status==='Jelöletlen'?`<select data-q="${esc(f.id)}" aria-label="${esc(f.title)} jelölése"><option value="">Jelöld meg…</option>${SK.filter(s=>s!=='Jelöletlen').map(s=>`<option>${s}</option>`).join('')}</select>`:''}</div>`;
+let sor=Promise.resolve(),varo=0,fris=false;
 function jelol(id,s){const f=films.find(x=>x.id===id);if(!f||!s)return;const o=f.status;f.status=s;draw();varo++;
  sor=sor.then(()=>hiv('statusz',{id,status:s})).catch(e=>{f.status=o;draw();toast(why(e))}).then(()=>{varo--})}
 function draw(){
  const q=norm($('q').value).split(/\s+/).filter(Boolean);
  const hit=films.filter(f=>{const h=norm([f.title,f.orig,f.director,f.about,f.note,f.year].join(' '));return q.every(w=>h.includes(w))});
- const rossz=f=>f.status==='Nem tetszett'||f.status==='Utáltam',rejt=!q.length?hit.filter(rossz).length:0,cl=f=>f.rec==='Claude',ca=f=>cl(f)&&(!rejt||!rossz(f));
- $('chips').innerHTML=[['',q.length?'Mind':'Filmjeim',hit.length-rejt],['Claude','Claude ajánlotta',hit.filter(ca).length],...SK.map(s=>[s,s,hit.filter(f=>f.status===s).length]).filter(c=>c[0]!=='Jelöletlen'||c[2]||flt==='Jelöletlen')].map(([v,l,n])=>`<button data-f="${v}" aria-pressed="${flt===v}">${SK.includes(v)?stat(l):l} ${n}</button>`).join('');
+ const rossz=f=>f.status==='Nem tetszett'||f.status==='Utáltam',rejt=!q.length?hit.filter(rossz).length:0,cl=f=>f.rec==='Claude',van=f=>!!f.stream&&f.stream!=='-',ca=f=>cl(f)&&(!rejt||!rossz(f));
+ $('chips').innerHTML=[['',q.length?'Mind':'Filmjeim',hit.length-rejt],['stream','Streamelhető',hit.filter(f=>van(f)&&(!rejt||!rossz(f))).length],['Claude','Claude ajánlotta',hit.filter(ca).length],...SK.map(s=>[s,s,hit.filter(f=>f.status===s).length]).filter(c=>c[0]!=='Jelöletlen'||c[2]||flt==='Jelöletlen')].map(([v,l,n])=>`<button data-f="${v}" aria-pressed="${flt===v}">${SK.includes(v)?stat(l):l} ${n}</button>`).join('');
  const s=$('sort').value,rk=f=>{const i=SK.indexOf(f.status);return i<0?9:i},ti=(a,b)=>String(a.title).localeCompare(String(b.title),'hu',{numeric:true});
- const r=hit.filter(f=>flt==='Claude'?ca(f):flt?f.status===flt:!rejt||!rossz(f)).sort((a,b)=>s==='title'?ti(a,b):s==='new'?(b.year||0)-(a.year||0)||ti(a,b):s==='old'?(a.year||9999)-(b.year||9999)||ti(a,b):rk(a)-rk(b)||(a.order||0)-(b.order||0));
+ const r=hit.filter(f=>flt==='Claude'?ca(f):flt==='stream'?van(f)&&(!rejt||!rossz(f)):flt?f.status===flt:!rejt||!rossz(f)).sort((a,b)=>s==='title'?ti(a,b):s==='new'?(b.year||0)-(a.year||0)||ti(a,b):s==='old'?(a.year||9999)-(b.year||9999)||ti(a,b):rk(a)-rk(b)||(a.order||0)-(b.order||0));
  $('grid').innerHTML=r.map(kartya).join('');
  const n=films.filter(f=>!f.cover).length;if(!tolt){$('fill').hidden=!n;$('fill').textContent='Hiányzó borítók letöltése ('+n+')'}
+ $('sbar').hidden=flt!=='stream';{const t=films.filter(f=>f.tmdb),u=t.filter(f=>!f.stream).length;if(!fris)$('sinfo').textContent=u?u+' film kínálatát még nem kérdeztem le.':'Az előfizetéssel vagy ingyen nézhető filmjeid.'}
  $('rej').hidden=flt||!rejt;$('rej').textContent=rejt+' film, ami nem tetszett, itt nem látszik. A „Nem tetszett” és az „Utáltam” gombbal előhívhatod őket, és kereséskor is megjelennek.';
  $('msg').hidden=r.length>0;if(loaded&&!r.length)$('msg').textContent=films.length?'Nincs ilyen film a listádon.':'Még üres a polc. Az „Új film” gombbal veheted fel az elsőt.';
 }
@@ -122,7 +123,13 @@ async function hol(f){
  if(!f.hol){try{f.hol=await hiv('hol',{tmdb:f.tmdb})}catch{return}}
  if(mode!=='view'||cur!==id||!$('hol'))return;const h=f.hol;f.imdb=h.imdb;$('kr').innerHTML=auto(f).map(l=>a(...l)).join('');
  const s=[h.elofizetes.length&&'Előfizetéssel: '+h.elofizetes.join(', ')+'.',h.berles.length&&'Bérelhető vagy megvehető: '+h.berles.join(', ')+'.'].filter(Boolean).join(' ')||'Magyarországi streamingről nincs adat.';
- $('hol').innerHTML=`<p><b>Hol nézhető:</b> ${esc(s)}</p>${safe(h.link)?'<div class="row" style="margin-top:8px">'+a('Részletek a TMDB-n',h.link)+'</div>':''}`}
+ $('hol').innerHTML=`<p><b>Hol nézhető:</b> ${esc(s)}</p><div class="row" style="margin-top:8px">${[...new Set(h.elofizetes)].map(n=>a('Megnyitás: '+n,szolg(n,f,h),'main')).join('')}${safe(h.link)?a('Minden lehetőség',h.link):''}</div>`}
+// Közvetlen filmlinket a TMDB nem ad: ahol van nyilvános kereső, ott a címre keresünk, máshol a TMDB gyűjtőoldala nyílik meg.
+function szolg(n,f,h){const q=encodeURIComponent(f.title),m=[[/netflix/i,'https://www.netflix.com/search?q='],[/prime video/i,'https://www.primevideo.com/search?phrase='],[/^apple tv/i,'https://tv.apple.com/search?term=']].find(x=>x[0].test(n));return m?m[1]+q:safe(h.link)||'https://www.themoviedb.org/movie/'+f.tmdb+'/watch?locale=HU'}
+async function streamFr(mind){
+ if(fris)return;fris=true;$('sfr').disabled=true;const w=films.filter(f=>f.tmdb&&(mind||!f.stream));let n=0,baj='';
+ for(let i=0;i<w.length;i+=10){$('sinfo').textContent=`Lekérdezem: ${Math.min(i+10,w.length)} / ${w.length}`;try{const r=await hiv('stream',{ids:w.slice(i,i+10).map(f=>f.id)});for(const k in r){const f=films.find(x=>x.id===k);if(f){f.stream=r[k];n++}}}catch(e){baj=why(e);break}}
+ fris=false;$('sfr').disabled=false;draw();toast(baj||'Kész, '+n+' film kínálatát kérdeztem le.')}
 const lk=l=>`<div class="lk"><input class="l" aria-label="Link neve" placeholder="Pl. Netflix" value="${esc(l.label)}"><input class="u" aria-label="Link címe" placeholder="https://…" value="${esc(l.url)}"><button type="button" data-a="rm" aria-label="Link eltávolítása">Törlés</button></div>`;
 function edit(d,add){
  mode='edit';form=d;const v=k=>esc(d[k]);
@@ -177,6 +184,7 @@ $('grid').onchange=e=>{if(e.target.dataset.q)jelol(e.target.dataset.q,e.target.v
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){flt=b.dataset.f;draw()}};
 $('q').oninput=$('sort').onchange=draw;
 $('fill').onclick=fill;
+$('sfr').onclick=()=>streamFr(!films.some(f=>f.tmdb&&!f.stream));
 $('add').onclick=()=>{cur=null;clear_();edit(blank())};
 $('pick').onclick=()=>{const w=films.filter(f=>f.status==='Megnézendő');if(!w.length)return toast('Nincs megnézendő film a listádon.');const o=w.length>1?w.filter(f=>f.id!==$('pick').last):w,f=o[Math.floor(Math.random()*o.length)];$('pick').last=f.id;cur=f.id;sure=false;view()};
 const D=$('dlg');
@@ -196,7 +204,7 @@ async function betolt(){
  try{films=await hiv('lista');loaded=true;utolso=Date.now();tar.set(kulcs);if(mode==='belep')$('dlg').close();$('stale').hidden=true;draw()}
  catch(e){if(e.belepes)return;if(mode==='belep')$('dlg').close();if(loaded)$('stale').hidden=false;else $('msg').textContent=why(e)}}
 // Ha más eszközön is szerkeszted, visszatéréskor frissül.
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded&&!mode&&!busy&&!tolt&&!varo&&Date.now()-utolso>60000)betolt()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded&&!mode&&!busy&&!tolt&&!fris&&!varo&&Date.now()-utolso>60000)betolt()});
 kulcs=tar.get();draw();$('msg').hidden=false;betolt();
 }
 </script></body></html>
