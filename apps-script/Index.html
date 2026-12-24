@@ -187,6 +187,6 @@ async function betolt(){
  catch(e){if(e.belepes)return;if(mode==='belep')$('dlg').close();if(loaded)$('stale').hidden=false;else $('msg').textContent=why(e)}}
 // Ha más eszközön is szerkeszted, visszatéréskor frissül.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loaded&&!mode&&!busy&&!tolt&&Date.now()-utolso>60000)betolt()});
-kulcs=tar.get();draw();$('msg').hidden=false;if(kulcs)betolt();else belep('');
+kulcs=tar.get();draw();$('msg').hidden=false;betolt();
 }
 </script></body></html>

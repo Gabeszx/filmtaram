@@ -2,7 +2,7 @@
  * Filmtáram – szerveroldal.
  * Beállítás: Projektbeállítások → Script-tulajdonságok:
  *   TMDB_KULCS  a themoviedb.org API-kulcsa (v3 kulcs vagy v4 token)
- *   JELSZO      az app belépési jelszava (legalább 8 karakter)
+ *   JELSZO      nem kötelező: tartalék jelszó (legalább 8 karakter), ha nem a Google-fiókoddal lépsz be
  * Utána futtasd egyszer a telepites() függvényt.
  */
 const LAP = 'Filmek';
@@ -34,25 +34,39 @@ function telepites() {
     p.setProperty('TABLAZAT_ID', ss.getId());
   }
   Logger.log('Táblázat: ' + SpreadsheetApp.openById(p.getProperty('TABLAZAT_ID')).getUrl());
-  Logger.log((p.getProperty('JELSZO') || '').length >= 8 ? 'Jelszó: rendben' : 'HIÁNYZIK vagy túl rövid: JELSZO (legalább 8 karakter)');
+  Logger.log(tulaj_() ? 'Google-belépés: rendben' : 'Google-belépés: nem sikerült azonosítani a fiókot');
   if (!p.getProperty('TMDB_KULCS')) { Logger.log('HIÁNYZIK: TMDB_KULCS'); return; }
   try { tmdb_('/configuration', {}); Logger.log('TMDB-kulcs: rendben'); } catch (e) { Logger.log(e.message); }
 }
 
-/** Az oldal egyetlen belépési pontja. Minden hívás jelszót kér. */
+/** Igaz, ha a script tulajdonosa van bejelentkezve a Google-fiókjával. Más látogatónál az e-mail üres vagy eltér. */
+function tulaj_() {
+  try {
+    const ki = Session.getActiveUser().getEmail();
+    return !!ki && ki === Session.getEffectiveUser().getEmail();
+  } catch (e) { return false; }
+}
+
+/** Az oldal egyetlen belépési pontja. A tulajdonost a Google-fiókja engedi be, mindenki mástól jelszót kér. */
 function hivas(jelszo, muvelet, adat) {
-  const p = PropertiesService.getScriptProperties(), c = CacheService.getScriptCache();
-  const jo = p.getProperty('JELSZO') || '';
-  if (jo.length < 8) return { hiba: 'Nincs beállítva a JELSZO script-tulajdonság (legalább 8 karakter).' };
-  const rossz = Number(c.get('rossz') || 0);
-  if (rossz >= 20) return { hiba: 'Túl sok hibás próbálkozás. Próbáld újra 10 perc múlva.', belepes: true };
-  if (String(jelszo) !== jo) {
-    if (jelszo) c.put('rossz', String(rossz + 1), 600);
-    return { hiba: jelszo ? 'Hibás jelszó.' : '', belepes: true };
+  if (!tulaj_()) {
+    const nem = jelszoHiba_(jelszo);
+    if (nem) return nem;
   }
   const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_ };
   if (!Object.prototype.hasOwnProperty.call(M, muvelet)) return { hiba: 'Ismeretlen művelet.' };
   try { return { ok: M[muvelet](adat || {}) }; } catch (e) { return { hiba: e.message }; }
+}
+
+function jelszoHiba_(jelszo) {
+  const c = CacheService.getScriptCache();
+  const jo = PropertiesService.getScriptProperties().getProperty('JELSZO') || '';
+  if (jo.length < 8) return { hiba: 'Ehhez az apphoz csak a tulajdonos fér hozzá. Jelentkezz be a Google-fiókjával.', belepes: true };
+  const rossz = Number(c.get('rossz') || 0);
+  if (rossz >= 20) return { hiba: 'Túl sok hibás próbálkozás. Próbáld újra 10 perc múlva.', belepes: true };
+  if (String(jelszo) === jo) return null;
+  if (jelszo) c.put('rossz', String(rossz + 1), 600);
+  return { hiba: jelszo ? 'Hibás jelszó.' : '', belepes: true };
 }
 
 // ---------- Táblázat ----------
