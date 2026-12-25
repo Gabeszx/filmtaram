@@ -122,7 +122,7 @@ function view(){
  <div class="row"><h3>Saját linkek</h3>${own.map(l=>a(l[0]||new URL(l[1]).hostname,l[1],'main')).join('')}<button data-a="link">Link hozzáadása</button></div>
  <div id="hol"></div>
  <div class="row"><h3>Keresés</h3><span class="row" id="kr">${auto(f).map(l=>a(...l)).join('')}</span></div>
- <div class="row"><button data-a="edit">Szerkesztés</button><button data-a="del">${sure?'Biztosan törlöm':'Törlés'}</button>${sure?'<button data-a="keep">Mégsem</button>':''}</div></div></div>`;open_();hol(f)}
+ <div class="row"><button data-a="edit">Szerkesztés</button>${own.some(l=>/^https:\/\/drive\.google\.com\/file\/d\//.test(l[1]))?'<button data-a="nevez">Drive-fájl átnevezése</button>':''}<button data-a="del">${sure?'Biztosan törlöm':'Törlés'}</button>${sure?'<button data-a="keep">Mégsem</button>':''}</div></div></div>`;open_();hol(f)}
 async function hol(f){
  if(!f.tmdb)return;const id=f.id;
  if(!f.hol){try{f.hol=await hiv('hol',{tmdb:f.tmdb,type:tip(f)})}catch{return}}
@@ -141,6 +141,21 @@ async function streamFr(kell,mi){
  if(fris)return;fris=true;$('sfr').disabled=$('fillc').disabled=true;const t=resz,w=itt().filter(f=>f.tmdb&&kell(f));let n=0,baj='';
  for(let i=0;i<w.length;i+=10){$('sinfo').textContent=$('fillc').textContent=`Lekérdezem: ${Math.min(i+10,w.length)} / ${w.length}`;try{const r=await hiv('stream',{ids:w.slice(i,i+10).map(f=>f.id)});for(const k in r){const f=films.find(x=>x.id===k);if(f){Object.assign(f,r[k]);n++}}}catch(e){baj=why(e);break}}
  fris=false;$('sfr').disabled=$('fillc').disabled=false;draw();toast(baj||'Kész, '+n+' '+nev(t)+' '+mi+' kérdeztem le.')}
+// A Drive-fájl csak a látott és elküldött névre íródik át.
+let fajlok=[];
+async function nevez(){
+ const id=cur;mode='nev';$('dlg').innerHTML='<div class="bar"><h2 id="dt">Drive-fájl átnevezése</h2><button data-a="back">Mégsem</button></div><form id="fm" novalidate><p class="w" id="er" role="alert">Lekérem a mostani nevet…</p></form>';
+ try{const r=await hiv('drivenevek',{id});if(mode!=='nev'||cur!==id)return;fajlok=r;
+  $('fm').innerHTML=r.map((x,i)=>`<div class="w"><p>Mostani név: ${esc(x.nev)}</p><label style="margin-top:8px">Új név${x.kit?' (a végére '+esc(x.kit)+' kerül)':''}<input id="n-${i}" maxlength="200" value="${esc(x.uj)}"></label></div>`).join('')+'<p class="w err" id="er" role="alert"></p><button class="main w" id="nb">Átnevezés</button>';$('n-0')?.focus()}
+ catch(e){if(mode==='nev'&&cur===id&&$('er')){$('er').className='w err';$('er').textContent=why(e)}}}
+async function nevMent(){
+ if(busy||!$('nb'))return;const w=fajlok.map((x,i)=>({x,nev:$('n-'+i).value.trim()})).filter(y=>y.nev+y.x.kit!==y.x.nev);
+ if(!w.length){$('er').textContent='Ez a mostani név, nincs mit átírni.';return}
+ if(w.some(y=>!y.nev)){$('er').textContent='A fájlnév nem lehet üres.';return}
+ busy=true;$('nb').disabled=true;$('nb').textContent='Átnevezem…';
+ try{for(const y of w)y.x.nev=await hiv('atnevez',{id:cur,fid:y.x.fid,nev:y.nev});view();toast(w.length>1?w.length+' fájlt átneveztem.':'Az új név: '+w[0].x.nev)}
+ catch(e){if($('nb')){$('er').textContent=why(e);$('nb').disabled=false;$('nb').textContent='Átnevezés'}}
+ busy=false}
 const lk=l=>`<div class="lk"><input class="l" aria-label="Link neve" placeholder="Pl. Netflix" value="${esc(l.label)}"><input class="u" aria-label="Link címe" placeholder="https://…" value="${esc(l.url)}"><button type="button" data-a="rm" aria-label="Link eltávolítása">Törlés</button></div>`;
 function edit(d,add){
  mode='edit';d.type=tip(d);form=d;form.alap={type:d.type,tmdb:d.tmdb||'',cover:d.cover||''};const v=k=>esc(d[k]);
@@ -211,10 +226,10 @@ $('add').onclick=()=>{cur=null;clear_();edit(blank())};
 $('pick').onclick=()=>{const w=itt().filter(f=>f.status==='Megnézendő');if(!w.length)return toast('Nincs megnézendő '+nev(resz)+' a listádon.');const o=w.length>1?w.filter(f=>f.id!==$('pick').last):w,f=o[Math.floor(Math.random()*o.length)];$('pick').last=f.id;cur=f.id;sure=false;view()};
 const D=$('dlg');
 D.onclick=e=>{const s=e.target.closest('[data-s]');if(s)return setSt(s.dataset.s);const t=e.target.closest('[data-h]');if(t)return choose(hits[t.dataset.h]);const b=e.target.closest('[data-a]');if(!b)return;const f=films.find(x=>x.id===cur);
- ({close:()=>D.close(),edit:()=>edit({...f}),link:()=>edit({...f},true),del,keep:()=>{sure=false;view()},back:leave,file:()=>$('file').click(),more:()=>{$('lks').insertAdjacentHTML('beforeend',lk({}));$('lks').lastElementChild.firstElementChild.focus()},rm:()=>b.parentNode.remove(),nocv:()=>{form.tmdb='';ujKep('')},seek,csere})[b.dataset.a]?.()};
-D.oncancel=e=>{if(e.target!==D)return;if(mode==='belep')e.preventDefault();else if(mode==='edit'){e.preventDefault();leave()}};
+ ({close:()=>D.close(),edit:()=>edit({...f}),link:()=>edit({...f},true),del,keep:()=>{sure=false;view()},back:leave,file:()=>$('file').click(),more:()=>{$('lks').insertAdjacentHTML('beforeend',lk({}));$('lks').lastElementChild.firstElementChild.focus()},rm:()=>b.parentNode.remove(),nocv:()=>{form.tmdb='';ujKep('')},seek,csere,nevez})[b.dataset.a]?.()};
+D.oncancel=e=>{if(e.target!==D)return;if(mode==='belep')e.preventDefault();else if(mode==='edit'||mode==='nev'){e.preventDefault();leave()}};
 D.onclose=()=>{mode='';sure=false;clear_()};
-D.onsubmit=e=>{e.preventDefault();if(mode==='belep'){kulcs=$('jsz').value;$('jb').disabled=true;$('jb').textContent='Belépek…';betolt()}else save()};
+D.onsubmit=e=>{e.preventDefault();if(mode==='belep'){kulcs=$('jsz').value;$('jb').disabled=true;$('jb').textContent='Belépek…';betolt()}else if(mode==='nev')nevMent();else save()};
 D.addEventListener('keydown',e=>{if(e.target.id==='tq'&&e.key==='Enter'){e.preventDefault();seek()}});
 D.addEventListener('change',e=>{if(e.target.id==='f-type')tipValt(e.target.value);if(e.target.id==='file')image(e.target.files[0])});
 D.addEventListener('dragover',e=>{if(mode==='edit')e.preventDefault()});

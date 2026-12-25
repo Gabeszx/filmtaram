@@ -35,8 +35,8 @@ function telepites() {
     p.setProperty('TABLAZAT_ID', ss.getId());
   }
   Logger.log('Táblázat: ' + SpreadsheetApp.openById(p.getProperty('TABLAZAT_ID')).getUrl());
-  // Ha hiányzik az e-mail-cím engedélye, itt kéri a Google.
-  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL, ['https://www.googleapis.com/auth/userinfo.email']);
+  // Ha hiányzik az e-mail-cím vagy a Drive (fájlok átnevezése) engedélye, itt kéri a Google.
+  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL, ['https://www.googleapis.com/auth/userinfo.email', 'https://www.googleapis.com/auth/drive']);
   Logger.log(tulaj_() ? 'Google-belépés: rendben' : 'Google-belépés: nem sikerült azonosítani a fiókot');
   if (!p.getProperty('TMDB_KULCS')) { Logger.log('HIÁNYZIK: TMDB_KULCS'); return; }
   try { tmdb_('/configuration', {}); Logger.log('TMDB-kulcs: rendben'); } catch (e) { Logger.log(e.message); }
@@ -56,7 +56,7 @@ function hivas(jelszo, muvelet, adat) {
     const nem = jelszoHiba_(jelszo);
     if (nem) return nem;
   }
-  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_, direkt: direkt_, stream: stream_ };
+  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_, direkt: direkt_, stream: stream_, drivenevek: driveNevek_, atnevez: atnevez_ };
   if (!Object.prototype.hasOwnProperty.call(M, muvelet)) return { hiba: 'Ismeretlen művelet.' };
   try { return { ok: M[muvelet](adat || {}) }; } catch (e) { return { hiba: e.message }; }
 }
@@ -185,6 +185,40 @@ function statusz_(a) {
   return zarral_(() => { const l = lap_(); l.getRange(sorSzam_(l, a.id), MEZOK.indexOf('status') + 1).setValue(a.status); return true; });
 }
 function torol_(a) { return zarral_(() => { const l = lap_(); l.deleteRow(sorSzam_(l, a.id)); return true; }); }
+
+// ---------- Drive-fájlok átnevezése ----------
+/** Csak a filmhez felvett linkek fájljai érhetők el. */
+function driveIdk_(f) { return f.links.map(x => (/^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)/.exec(x.url) || [])[1]).filter((x, i, t) => x && t.indexOf(x) === i); }
+function driveFajl_(fid) { try { const d = DriveApp.getFileById(fid); d.getName(); return d; } catch (e) { throw new Error('Nem érem el a fájlt a Drive-on. Lehet, hogy törölted, vagy hiányzik a Drive-engedély.'); } }
+function kiterjesztes_(nev) { return (/\.[a-z0-9]{2,4}$/i.exec(nev) || [''])[0]; }
+function orszag_(f) {
+  if (!f.tmdb) return '';
+  try {
+    const m = tmdb_('/' + ag_(f.type) + '/' + szam_(f.tmdb), {}), o = m.production_countries || [], k = (m.origin_country || [])[0];
+    const p = o.find(x => x.iso_3166_1 === k) || o[0];
+    return p ? { US: 'USA', GB: 'UK' }[p.iso_3166_1] || p.name : '';
+  } catch (e) { return ''; }
+}
+/** A filmhez tartozó fájlok mostani neve, és ha csak egy van, a javasolt új név: Cím (Ország, Év). */
+function driveNevek_(a) {
+  const l = lap_(), f = olvas_(l, sorSzam_(l, a.id)), idk = driveIdk_(f);
+  const zarojel = idk.length === 1 ? [orszag_(f), f.year].filter(Boolean).join(', ') : '';
+  return idk.map(fid => {
+    const nev = driveFajl_(fid).getName(), kit = kiterjesztes_(nev);
+    return { fid: fid, nev: nev, kit: kit, uj: idk.length === 1 ? f.title + (zarojel ? ' (' + zarojel + ')' : '') : nev.slice(0, nev.length - kit.length) };
+  });
+}
+/** Egy fájl átnevezése. A kiterjesztés mindig a régi marad. */
+function atnevez_(a) {
+  const l = lap_(), f = olvas_(l, sorSzam_(l, a.id));
+  if (driveIdk_(f).indexOf(String(a.fid)) < 0) throw new Error('Ez a fájl nem ehhez a filmhez tartozik.');
+  const uj = String(a.nev || '').replace(/[\x00-\x1f\/\\]+/g, ' ').trim();
+  if (!uj) throw new Error('A fájlnév nem lehet üres.');
+  if (uj.length > 200) throw new Error('Túl hosszú a fájlnév.');
+  const d = driveFajl_(a.fid), nev = uj + kiterjesztes_(d.getName());
+  try { d.setName(nev); } catch (e) { throw new Error('A Drive nem engedte átnevezni a fájlt.'); }
+  return nev;
+}
 
 // ---------- TMDB ----------
 function tmdb_(ut, q) {
