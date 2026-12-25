@@ -3,6 +3,8 @@
 Telepíthető (PWA) keret a Filmtáram Apps Script webapphoz: ikon, manifest és service worker,
 az éles `/exec` telepítés beágyazva.
 
+A filmek és a sorozatok külön fülön vannak. A táblázatban a Típus oszlop különbözteti meg őket (filmnél üres).
+
 Megnyitás: https://gabeszx.github.io/filmtaram/
 
 Az appba a tulajdonos a Google-fiókjával lép be. A TMDB-kulcs és a tartalék jelszó az Apps Script script-tulajdonságai között van,
