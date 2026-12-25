@@ -25,7 +25,7 @@ header button{background:#fff;color:#a30d23}header .pick{background:#ffc928;colo
 .find input,.find select{background:#fff;color:#210a12;border:0;color-scheme:light}
 @media(max-width:480px){.find{grid-template-columns:minmax(0,1fr)}}
 </style>
-<header><div class="in"><div class="top"><h1>Filmtáram</h1><div><button class="pick" id="pick">Mit nézzek ma?</button><button id="add">Új film</button><button id="fill" hidden>Hiányzó borítók letöltése</button></div></div>
+<header><div class="in"><div class="top"><h1>Filmtáram</h1><div><button class="pick" id="pick">Mit nézzek ma?</button><button id="add">Új film</button><button id="fillc" hidden>Hiányzó szereplők letöltése</button><button id="fill" hidden>Hiányzó borítók letöltése</button></div></div>
 <div class="find"><input id="q" type="search" placeholder="Cím, rendező, színész, téma…" aria-label="Keresés"><select id="sort" aria-label="Rendezés"><option value="status">Megnézendők elöl</option><option value="title">Cím szerint</option><option value="new">Legújabb filmek</option><option value="old">Legrégebbi filmek</option></select></div></div></header>
 <style>
 main{max-width:1240px;margin:auto;padding:16px max(4vw,16px) 64px}
@@ -95,7 +95,7 @@ function jelol(id,s){const f=films.find(x=>x.id===id);if(!f||!s)return;const o=f
  sor=sor.then(()=>hiv('statusz',{id,status:s})).catch(e=>{f.status=o;draw();toast(why(e))}).then(()=>{varo--})}
 function draw(){
  const q=norm($('q').value).split(/\s+/).filter(Boolean);
- const illik=films.filter(f=>{const h=norm([f.title,f.orig,f.director,f.about,f.note,f.year].join(' '));return q.every(w=>h.includes(w))}),hit=illik.filter(f=>tip(f)===resz);
+ const illik=films.filter(f=>{const h=norm([f.title,f.orig,f.director,f.cast,f.about,f.note,f.year].join(' '));return q.every(w=>h.includes(w))}),hit=illik.filter(f=>tip(f)===resz);
  $('tabs').innerHTML=[['','Filmek'],[SOR,'Sorozatok']].map(([v,l])=>`<button data-r="${v}" aria-pressed="${resz===v}">${l} ${illik.filter(f=>tip(f)===v).length}</button>`).join('');$('add').textContent='Új '+nev(resz);
  const rossz=f=>f.status==='Nem tetszett'||f.status==='Utáltam',rejt=!q.length?hit.filter(rossz).length:0,cl=f=>f.rec==='Claude',van=f=>!!f.stream&&f.stream!=='-',ca=f=>cl(f)&&(!rejt||!rossz(f));
  $('chips').innerHTML=[['',q.length?'Mind':resz?'Sorozataim':'Filmjeim',hit.length-rejt],['stream','Streamelhető',hit.filter(f=>van(f)&&(!rejt||!rossz(f))).length],['Claude','Claude ajánlotta',hit.filter(ca).length],...SK.map(s=>[s,s,hit.filter(f=>f.status===s).length]).filter(c=>c[0]!=='Jelöletlen'||c[2]||flt==='Jelöletlen')].map(([v,l,n])=>`<button data-f="${v}" aria-pressed="${flt===v}">${SK.includes(v)?stat(l):l} ${n}</button>`).join('');
@@ -103,10 +103,12 @@ function draw(){
  const r=hit.filter(f=>flt==='Claude'?ca(f):flt==='stream'?van(f)&&(!rejt||!rossz(f)):flt?f.status===flt:!rejt||!rossz(f)).sort((a,b)=>s==='title'?ti(a,b):s==='new'?(b.year||0)-(a.year||0)||ti(a,b):s==='old'?(a.year||9999)-(b.year||9999)||ti(a,b):rk(a)-rk(b)||(a.order||0)-(b.order||0));
  $('grid').innerHTML=r.map(kartya).join('');
  const n=itt().filter(f=>!f.cover).length;if(!tolt){$('fill').hidden=!n;$('fill').textContent='Hiányzó borítók letöltése ('+n+')'}
+ {const c=itt().filter(hianyzik).length;$('fillc').hidden=!c&&!fris;if(!fris)$('fillc').textContent='Hiányzó szereplők letöltése ('+c+')'}
  $('sbar').hidden=flt!=='stream';{const t=itt().filter(f=>f.tmdb),u=t.filter(f=>!f.stream).length;if(!fris)$('sinfo').textContent=u?u+' '+nev(resz)+' kínálatát még nem kérdeztem le.':'Az előfizetéssel vagy ingyen nézhető '+(resz?'sorozataid.':'filmjeid.')}
  $('rej').hidden=flt||!rejt;$('rej').textContent=rejt+' '+nev(resz)+', ami nem tetszett, itt nem látszik. A „Nem tetszett” és az „Utáltam” gombbal előhívhatod őket, és kereséskor is megjelennek.';
  $('msg').hidden=r.length>0;if(loaded&&!r.length)$('msg').textContent=itt().length?'Nincs ilyen '+nev(resz)+' a listádon.':'Még üres a polc. Az „Új '+nev(resz)+'” gombbal veheted fel az elsőt.';
 }
+const hianyzik=f=>f.tmdb&&!f.cast,sz=f=>f.cast&&f.cast!=='-'?f.cast:'';
 const auto=f=>{const t=f.orig||f.title,e=encodeURIComponent;return[['JustWatch: hol nézhető?','https://www.justwatch.com/hu/search?q='+e(t)],['Előzetes a YouTube-on','https://www.youtube.com/results?search_query='+e([t,f.year,'trailer'].filter(Boolean).join(' '))],['IMDb',/^tt\d+$/.test(f.imdb||'')?'https://www.imdb.com/title/'+f.imdb+'/':'https://www.imdb.com/find/?s=tt&q='+e([t,f.year].filter(Boolean).join(' '))]]};
 const safe=u=>{try{const x=new URL(u);return x.protocol==='https:'?x.href:''}catch{return''}};
 const a=(l,u,c='')=>`<a class="go ${c}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`;
@@ -115,7 +117,7 @@ function view(){
  const f=films.find(x=>x.id===cur);if(!f){$('dlg').close();return}
  mode='view';const own=(Array.isArray(f.links)?f.links:[]).map(l=>[l.label,safe(l.url)]).filter(l=>l[1]);
  $('dlg').innerHTML=`<div class="bar"><h2 id="dt">${esc(f.title)}</h2><button data-a="close">Bezárás</button></div><div class="two">${cover(f)}<div class="body">
- <p class="meta">${esc([f.orig!==f.title&&f.orig,f.year,f.director].filter(Boolean).join(', '))}</p>${f.rec==='Claude'?'<p style="color:var(--hit);font-weight:600">Claude ajánlotta</p>':''}${f.about?`<p>${esc(f.about)}</p>`:''}${f.note?`<p><b>Megjegyzés:</b> ${esc(f.note)}</p>`:''}
+ <p class="meta">${esc([f.orig!==f.title&&f.orig,f.year,f.director].filter(Boolean).join(', '))}</p>${f.rec==='Claude'?'<p style="color:var(--hit);font-weight:600">Claude ajánlotta</p>':''}${f.about?`<p>${esc(f.about)}</p>`:''}${sz(f)?`<p><b>Szereplők:</b> ${esc(sz(f))}</p>`:''}${f.note?`<p><b>Megjegyzés:</b> ${esc(f.note)}</p>`:''}
  <div class="row set">${SK.map(s=>`<button data-s="${s}" aria-pressed="${f.status===s}">${stat(s)}</button>`).join('')}</div>
  <div class="row"><h3>Saját linkek</h3>${own.map(l=>a(l[0]||new URL(l[1]).hostname,l[1],'main')).join('')}<button data-a="link">Link hozzáadása</button></div>
  <div id="hol"></div>
@@ -126,13 +128,19 @@ async function hol(f){
  if(!f.hol){try{f.hol=await hiv('hol',{tmdb:f.tmdb,type:tip(f)})}catch{return}}
  if(mode!=='view'||cur!==id||!$('hol'))return;const h=f.hol;f.imdb=h.imdb;$('kr').innerHTML=auto(f).map(l=>a(...l)).join('');
  const s=[h.elofizetes.length&&'Előfizetéssel: '+h.elofizetes.join(', ')+'.',h.berles.length&&'Bérelhető vagy megvehető: '+h.berles.join(', ')+'.'].filter(Boolean).join(' ')||'Magyarországi streamingről nincs adat.';
- $('hol').innerHTML=`<p><b>Hol nézhető:</b> ${esc(s)}</p><div class="row" style="margin-top:8px">${[...new Set(h.elofizetes)].map(n=>a('Megnyitás: '+n,szolg(n,f,h),'main')).join('')}${safe(h.link)?a('Minden lehetőség',h.link):''}</div>`}
-// Közvetlen filmlinket a TMDB nem ad: ahol van nyilvános kereső, ott a címre keresünk, máshol a TMDB gyűjtőoldala nyílik meg.
-function szolg(n,f,h){const q=encodeURIComponent(f.title),m=[[/netflix/i,'https://www.netflix.com/search?q='],[/prime video/i,'https://www.primevideo.com/search?phrase='],[/^apple tv/i,'https://tv.apple.com/search?term=']].find(x=>x[0].test(n));return m?m[1]+q:safe(h.link)||'https://www.themoviedb.org/'+(tip(f)?'tv':'movie')+'/'+f.tmdb+'/watch?locale=HU'}
-async function streamFr(mind){
- if(fris)return;fris=true;$('sfr').disabled=true;const t=resz,w=itt().filter(f=>f.tmdb&&(mind||!f.stream));let n=0,baj='';
- for(let i=0;i<w.length;i+=10){$('sinfo').textContent=`Lekérdezem: ${Math.min(i+10,w.length)} / ${w.length}`;try{const r=await hiv('stream',{ids:w.slice(i,i+10).map(f=>f.id)});for(const k in r){const f=films.find(x=>x.id===k);if(f){f.stream=r[k];n++}}}catch(e){baj=why(e);break}}
- fris=false;$('sfr').disabled=false;draw();toast(baj||'Kész, '+n+' '+nev(t)+' kínálatát kérdeztem le.')}
+ $('hol').innerHTML=`<p><b>Hol nézhető:</b> ${esc(s)}</p><div class="row" style="margin-top:8px">${[...new Set(h.elofizetes)].map(n=>szolg(n,f,h)).join('')}${safe(h.link)?a('Minden lehetőség',h.link):''}</div>`;
+ if(!f.direkt&&h.elofizetes.some(n=>CEG.some(x=>x[1].test(n)))){try{f.direkt=await hiv('direkt',{tmdb:f.tmdb,type:tip(f)})}catch{f.direkt={}}if(Object.keys(f.direkt).length)hol(f)}}
+// Közvetlen link, ha a Wikidata ismeri; különben a szolgáltató keresője, végül a TMDB gyűjtőoldala.
+const CEG=[['netflix',/netflix/i,'https://www.netflix.com/search?q='],['amazon',/amazon/i,'https://www.primevideo.com/search?phrase='],['apple',/^apple tv/i,'https://tv.apple.com/search?term='],['disney',/disney/i],['hbo',/hbo/i],['mubi',/mubi/i]];
+function szolg(n,f,h){
+ const c=CEG.find(x=>x[1].test(n)),d=c&&safe(f.direkt?.[c[0]]);
+ if(d)return a('Megnyitás: '+n,d,'main');
+ if(c?.[2])return a('Keresés: '+n,c[2]+encodeURIComponent(f.title));
+ return a(n+' (TMDB)',safe(h.link)||'https://www.themoviedb.org/'+(tip(f)?'tv':'movie')+'/'+f.tmdb+'/watch?locale=HU')}
+async function streamFr(kell,mi){
+ if(fris)return;fris=true;$('sfr').disabled=$('fillc').disabled=true;const t=resz,w=itt().filter(f=>f.tmdb&&kell(f));let n=0,baj='';
+ for(let i=0;i<w.length;i+=10){$('sinfo').textContent=$('fillc').textContent=`Lekérdezem: ${Math.min(i+10,w.length)} / ${w.length}`;try{const r=await hiv('stream',{ids:w.slice(i,i+10).map(f=>f.id)});for(const k in r){const f=films.find(x=>x.id===k);if(f){Object.assign(f,r[k]);n++}}}catch(e){baj=why(e);break}}
+ fris=false;$('sfr').disabled=$('fillc').disabled=false;draw();toast(baj||'Kész, '+n+' '+nev(t)+' '+mi+' kérdeztem le.')}
 const lk=l=>`<div class="lk"><input class="l" aria-label="Link neve" placeholder="Pl. Netflix" value="${esc(l.label)}"><input class="u" aria-label="Link címe" placeholder="https://…" value="${esc(l.url)}"><button type="button" data-a="rm" aria-label="Link eltávolítása">Törlés</button></div>`;
 function edit(d,add){
  mode='edit';d.type=tip(d);form=d;form.alap={type:d.type,tmdb:d.tmdb||'',cover:d.cover||''};const v=k=>esc(d[k]);
@@ -141,12 +149,13 @@ function edit(d,add){
  <div class="w"><label for="tq">Keresés a TMDB-n</label><div class="seek"><input id="tq" type="search" placeholder="Magyar vagy eredeti cím" value="${esc(cur?d.orig||d.title:'')}"><button type="button" data-a="seek">Keresés</button></div><div id="hits"></div></div>
  <label class="w">Magyar cím<input id="f-title" value="${v('title')}"></label><label>Eredeti cím<input id="f-orig" value="${v('orig')}"></label><label><span id="alk" style="font-weight:600">${alk(d.type)}</span><input id="f-director" value="${v('director')}"></label>
  <label>Év<input id="f-year" inputmode="numeric" maxlength="4" value="${v('year')}"></label><label>Státusz<select id="f-status">${SK.map(s=>`<option${s===d.status?' selected':''}>${s}</option>`).join('')}</select></label>
+ <label class="w">Szereplők<input id="f-cast" value="${esc(sz(d))}"></label>
  <div class="w drop"><div id="cv">${cover({...d,id:cur})}</div><div><b>Borító</b><p>Keress rá fent, és kattints a jó borítóra, vagy illeszd be a saját képed (Ctrl+V).</p><div class="row"><button type="button" data-a="file">Kép kiválasztása</button><button type="button" data-a="nocv" id="nocv"${d.cover?'':' hidden'}>Borító törlése</button></div><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden></div></div>
  <div class="w"><b>Linkek</b><div id="lks">${[...(d.links||[]),...(add||!(d.links||[]).length?[{}]:[])].map(lk).join('')}</div><button type="button" data-a="more" style="margin-top:8px">Még egy link</button></div>
  <label class="w">Miről szól<textarea id="f-about">${v('about')}</textarea></label><label class="w">Megjegyzés<textarea id="f-note">${v('note')}</textarea></label>
  <p class="w err" id="er" role="alert"></p><button class="main w" id="save">Mentés</button></form>`;
  kep=d.cover||'';open_();if(add)[...document.querySelectorAll('.lk .l')].at(-1).focus();else if(!cur)$('tq').focus()}
-function read(){const o={};for(const k of['title','orig','director','year','status','about','note'])o[k]=$('f-'+k).value.trim();
+function read(){const o={};for(const k of['title','orig','director','cast','year','status','about','note'])o[k]=$('f-'+k).value.trim();
  o.links=[...document.querySelectorAll('.lk')].map(r=>({label:r.querySelector('.l').value.trim(),url:r.querySelector('.u').value.trim()})).filter(l=>l.url||l.label);return o}
 // Típusváltáskor a másik típushoz tartozó TMDB-azonosító és borító nem maradhat meg.
 function tipValt(t){const a=form.alap,vissza=t===a.type;form.type=t;$('alk').textContent=alk(t);if(!cur)$('dt').textContent='Új '+nev(t);$('hits').textContent='';hits=[];
@@ -162,11 +171,15 @@ const megvan=h=>{const c=x=>[norm(x.orig),norm(x.title)].filter(Boolean);return 
 async function seek(){const q=$('tq').value.trim();if(!q)return;const t=form.type;$('hits').textContent='Keresem…';
  try{const r=await hiv('keres',{q,type:t});if(!$('hits')||form?.type!==t)return;hits=r;$('hits').innerHTML=hits.length?`<div class="hits">${hits.map((h,i)=>`<button type="button" data-h="${i}">${cover(h)}${esc(h.title)}${h.year?' ('+h.year+')':''}${(m=>m?'<b style="display:block">'+esc(m.status)+'</b>':'')(megvan(h))}</button>`).join('')}</div>`:'Nincs találat. Próbáld az eredeti címmel.'}
  catch(e){if($('hits'))$('hits').textContent=why(e)}}
+const ADAT=['title','orig','year','director','cast','about'];
+// A már kitöltött mezőket csak külön kérésre írja át; ami a TMDB-n üres, azt meghagyja.
+function csere(){for(const k of ADAT)if(form.uj[k])$('f-'+k).value=form.uj[k];$('hits').textContent='Kicseréltem az adatokat. A mentéssel véglegesíted.'}
 async function choose(h){
 $('er').textContent='';if(h.cover)ujKep(h.cover);form.tmdb=h.tmdb;$('hits').textContent='Kiválasztva: '+h.title+(h.year?' ('+h.year+')':'')+(h.cover?'':'. Ehhez nincs borító a TMDB-n.');
  {const m=megvan(h);if(m)$('er').textContent='Ez már a listádon van: '+m.title+' ('+m.status+').'}
- const ures=k=>!$('f-'+k).value.trim();if(!['title','orig','year','director','about'].some(ures))return;
- try{const r=await hiv('reszlet',{tmdb:h.tmdb,type:form.type});if(mode!=='edit'||form.tmdb!==h.tmdb)return;for(const k of['title','orig','year','director','about'])if(ures(k))$('f-'+k).value=r[k]||''}catch(e){$('er').textContent=why(e)}}
+ const ures=k=>!$('f-'+k).value.trim();
+ try{const r=await hiv('reszlet',{tmdb:h.tmdb,type:form.type});if(mode!=='edit'||form.tmdb!==h.tmdb)return;let elter=false;for(const k of ADAT)if(ures(k))$('f-'+k).value=r[k]||'';else if(r[k]&&String(r[k])!==$('f-'+k).value.trim())elter=true;
+  if(elter){form.uj=r;$('hits').insertAdjacentHTML('beforeend','<div class="row" style="margin-top:8px"><button type="button" data-a="csere">A kitöltött adatok cseréje a TMDB adataira</button></div>')}}catch(e){$('er').textContent=why(e)}}
 function clear_(){kep=null;form=null;hits=[]}
 async function save(){
  if(busy)return;const o=read(),er=t=>{$('er').textContent=t};
@@ -192,12 +205,13 @@ $('tabs').onclick=e=>{const b=e.target.closest('[data-r]');if(b&&b.dataset.r!==r
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){flt=b.dataset.f;draw()}};
 $('q').oninput=$('sort').onchange=draw;
 $('fill').onclick=fill;
-$('sfr').onclick=()=>streamFr(!itt().some(f=>f.tmdb&&!f.stream));
+$('sfr').onclick=()=>{const uj=f=>!f.stream;streamFr(itt().some(f=>f.tmdb&&uj(f))?uj:()=>true,'kínálatát')};
+$('fillc').onclick=()=>streamFr(hianyzik,'szereplőit');
 $('add').onclick=()=>{cur=null;clear_();edit(blank())};
 $('pick').onclick=()=>{const w=itt().filter(f=>f.status==='Megnézendő');if(!w.length)return toast('Nincs megnézendő '+nev(resz)+' a listádon.');const o=w.length>1?w.filter(f=>f.id!==$('pick').last):w,f=o[Math.floor(Math.random()*o.length)];$('pick').last=f.id;cur=f.id;sure=false;view()};
 const D=$('dlg');
 D.onclick=e=>{const s=e.target.closest('[data-s]');if(s)return setSt(s.dataset.s);const t=e.target.closest('[data-h]');if(t)return choose(hits[t.dataset.h]);const b=e.target.closest('[data-a]');if(!b)return;const f=films.find(x=>x.id===cur);
- ({close:()=>D.close(),edit:()=>edit({...f}),link:()=>edit({...f},true),del,keep:()=>{sure=false;view()},back:leave,file:()=>$('file').click(),more:()=>{$('lks').insertAdjacentHTML('beforeend',lk({}));$('lks').lastElementChild.firstElementChild.focus()},rm:()=>b.parentNode.remove(),nocv:()=>{form.tmdb='';ujKep('')},seek})[b.dataset.a]?.()};
+ ({close:()=>D.close(),edit:()=>edit({...f}),link:()=>edit({...f},true),del,keep:()=>{sure=false;view()},back:leave,file:()=>$('file').click(),more:()=>{$('lks').insertAdjacentHTML('beforeend',lk({}));$('lks').lastElementChild.firstElementChild.focus()},rm:()=>b.parentNode.remove(),nocv:()=>{form.tmdb='';ujKep('')},seek,csere})[b.dataset.a]?.()};
 D.oncancel=e=>{if(e.target!==D)return;if(mode==='belep')e.preventDefault();else if(mode==='edit'){e.preventDefault();leave()}};
 D.onclose=()=>{mode='';sure=false;clear_()};
 D.onsubmit=e=>{e.preventDefault();if(mode==='belep'){kulcs=$('jsz').value;$('jb').disabled=true;$('jb').textContent='Belépek…';betolt()}else save()};

@@ -7,8 +7,8 @@
  */
 const LAP = 'Filmek';
 // A táblázat oszlopai ebben a sorrendben.
-const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order', 'rec', 'stream', 'type'];
-const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend', 'Ajánlotta', 'Streaming', 'Típus'];
+const MEZOK = ['id', 'title', 'orig', 'year', 'director', 'status', 'about', 'note', 'links', 'cover', 'tmdb', 'order', 'rec', 'stream', 'type', 'cast'];
+const FEJLEC = ['Azonosító', 'Cím', 'Eredeti cím', 'Év', 'Rendező', 'Státusz', 'Miről szól', 'Megjegyzés', 'Linkek', 'Borító', 'TMDB', 'Sorrend', 'Ajánlotta', 'Streaming', 'Típus', 'Szereplők'];
 const STATUSZOK = ['Megnézendő', 'Imádtam', 'Tetszett', 'Láttam', 'Jelöletlen', 'Nem tetszett', 'Utáltam'];
 const SOROZAT = 'Sorozat'; // a Típus oszlop értéke; filmnél üres
 const KEP = 'https://image.tmdb.org/t/p/w342';
@@ -56,7 +56,7 @@ function hivas(jelszo, muvelet, adat) {
     const nem = jelszoHiba_(jelszo);
     if (nem) return nem;
   }
-  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_, stream: stream_ };
+  const M = { lista: lista_, ment: ment_, statusz: statusz_, torol: torol_, borito: borito_, keres: keres_, reszlet: reszlet_, hol: hol_, direkt: direkt_, stream: stream_ };
   if (!Object.prototype.hasOwnProperty.call(M, muvelet)) return { hiba: 'Ismeretlen művelet.' };
   try { return { ok: M[muvelet](adat || {}) }; } catch (e) { return { hiba: e.message }; }
 }
@@ -152,7 +152,7 @@ function zarral_(fn) {
 }
 function ment_(a) {
   const f = {};
-  ['title', 'orig', 'director', 'about', 'note', 'cover', 'tmdb'].forEach(k => { f[k] = String(a[k] || '').trim(); });
+  ['title', 'orig', 'director', 'cast', 'about', 'note', 'cover', 'tmdb'].forEach(k => { f[k] = String(a[k] || '').trim(); });
   if (!f.title) throw new Error('A címet add meg.');
   if (a.year && !/^(18|19|20)\d\d$/.test(String(a.year))) throw new Error('Az év négy számjegy legyen.');
   f.year = a.year ? Number(a.year) : '';
@@ -168,6 +168,7 @@ function ment_(a) {
     if (a.id) {
       const s = sorSzam_(l, a.id), regi = olvas_(l, s);
       f.id = regi.id; f.order = regi.order; f.rec = regi.rec; f.stream = f.tmdb === regi.tmdb && f.type === regi.type ? regi.stream : '';
+      if (!f.cast && regi.cast === '-' && f.tmdb === regi.tmdb) f.cast = '-'; // a TMDB-n sincs szereplő
       l.getRange(s, 1, 1, MEZOK.length).setValues([sorra_(f)]);
     } else {
       f.id = Utilities.getUuid(); f.order = Date.now(); f.rec = ''; f.stream = '';
@@ -214,6 +215,9 @@ function ev_(m) { return Number(String(m.release_date || '').slice(0, 4)) || nul
 /** Filmnél a rendezők, sorozatnál az alkotók. */
 function rendezok_(m) { return m.created_by ? m.created_by.map(x => x.name) : ((m.credits && m.credits.crew) || []).filter(x => x.job === 'Director').map(x => x.name); }
 
+/** Az első nyolc szereplő neve. */
+function szereplok_(m) { return ((m.credits && m.credits.cast) || []).slice(0, 8).map(x => x.name).join(', '); }
+
 /** Csak akkor fogad el találatot, ha a rendező egyezik, vagy rendező híján a cím és az év is. */
 function parosit_(f) {
   const latott = {}, jelolt = [];
@@ -248,7 +252,7 @@ function borito_(a) {
   // Ami üres (rendező, leírás, eredeti cím, év), azt is kitölti; a meglévőt nem írja át.
   const uj = { cover: KEP + m.poster_path, tmdb: String(m.id) };
   if (!f.director || !f.about || !f.orig || !f.year) { const r = reszlet_({ tmdb: m.id, type: f.type }); ['director', 'about', 'orig', 'year'].forEach(k => { uj[k] = r[k]; }); }
-  try { uj.stream = streamSzoveg_(hol_({ tmdb: m.id, type: f.type })); } catch (e) { uj.stream = ''; }
+  try { const h = hol_({ tmdb: m.id, type: f.type }); uj.stream = streamSzoveg_(h); uj.cast = h.szereplok || '-'; } catch (e) { uj.stream = ''; }
   return zarral_(() => {
     const s = sorSzam_(l, a.id), most = olvas_(l, s);
     if (most.cover) return most;
@@ -266,28 +270,66 @@ function keres_(a) {
 }
 function reszlet_(a) {
   const m = egyseges_(tmdb_('/' + ag_(a.type) + '/' + szam_(a.tmdb), { language: 'hu-HU', append_to_response: 'credits' }));
-  return { tmdb: String(m.id), title: m.title, orig: m.original_title, year: ev_(m), director: rendezok_(m).join(', '), about: m.overview || '', cover: m.poster_path ? KEP + m.poster_path : '' };
+  return { tmdb: String(m.id), title: m.title, orig: m.original_title, year: ev_(m), director: rendezok_(m).join(', '), cast: szereplok_(m), about: m.overview || '', cover: m.poster_path ? KEP + m.poster_path : '' };
 }
 function szam_(x) { if (!/^\d{1,10}$/.test(String(x))) throw new Error('Érvénytelen TMDB-azonosító.'); return String(x); }
-/** Magyar streamingkínálat (a TMDB a JustWatch adatait adja) és közvetlen IMDb-azonosító. 12 óráig tárolja. */
+/** Magyar streamingkínálat (a TMDB a JustWatch adatait adja), szereplők és közvetlen IMDb-azonosító. 12 óráig tárolja. */
 function hol_(a) {
   const id = szam_(a.tmdb), ag = ag_(a.type), c = CacheService.getScriptCache();
-  const kulcs = (ag === 'tv' ? 'holtv' : 'hol') + id, van = c.get(kulcs); // a film- és sorozatazonosítók egybeeshetnek
+  const kulcs = (ag === 'tv' ? 'hol2tv' : 'hol2') + id, van = c.get(kulcs); // a film- és sorozatazonosítók egybeeshetnek
   if (van) return JSON.parse(van);
-  const m = tmdb_('/' + ag + '/' + id, { append_to_response: 'watch/providers,external_ids' });
+  const m = tmdb_('/' + ag + '/' + id, { append_to_response: 'watch/providers,external_ids,credits' });
   const h = ((m['watch/providers'] || {}).results || {}).HU || {}, nev = t => (h[t] || []).map(x => x.provider_name);
-  const r = { elofizetes: nev('flatrate').concat(nev('free'), nev('ads')), berles: nev('rent').concat(nev('buy')).filter((x, i, t) => t.indexOf(x) === i), link: h.link || '', imdb: (m.external_ids || {}).imdb_id || '' };
+  const r = { elofizetes: nev('flatrate').concat(nev('free'), nev('ads')), berles: nev('rent').concat(nev('buy')).filter((x, i, t) => t.indexOf(x) === i), link: h.link || '', imdb: (m.external_ids || {}).imdb_id || '', szereplok: szereplok_(m) };
   c.put(kulcs, JSON.stringify(r), 43200);
   return r;
 }
+// A Wikidata azonosítói, amelyekből közvetlen link lesz. Egy szolgáltatónál az első találat számít.
+const DIREKT = [
+  ['netflix', 'P1874', /^\d+$/, 'https://www.netflix.com/title/'],
+  ['disney', 'P13902', /^entity-[\w-]+$/, 'https://www.disneyplus.com/browse/'],
+  ['disney', 'P7595', /^\w+$/, 'https://www.disneyplus.com/movies/wd/'],
+  ['disney', 'P7596', /^\w+$/, 'https://www.disneyplus.com/series/wp/'],
+  ['hbo', 'P8298', /^(movie|show)\/[\w-]+$/, 'https://play.hbomax.com/'],
+  ['apple', 'P9586', /^umc\.[\w.]+$/, 'https://tv.apple.com/movie/'],
+  ['apple', 'P9751', /^umc\.[\w.]+$/, 'https://tv.apple.com/show/'],
+  ['amazon', 'P14440', /^\w+$/, 'https://www.primevideo.com/detail/'],
+  ['amazon', 'P14462', /^amzn1\.[\w.-]+$/, 'https://www.primevideo.com/detail/'],
+  ['mubi', 'P7299', /^\d+$/, 'https://mubi.com/films/']
+];
+/** Közvetlen linkek a szolgáltatók oldalára, ahol a Wikidata ismeri az azonosítót. A linkeket 12 óráig tárolja. */
+function direkt_(a) {
+  const id = szam_(a.tmdb), tv = a.type === SOROZAT, c = CacheService.getScriptCache(), kulcs = 'direkt' + (tv ? 'tv' : '') + id, van = c.get(kulcs);
+  if (van) return JSON.parse(van);
+  const q = 'SELECT ?p ?v WHERE { VALUES ?p { ' + DIREKT.map(d => 'wdt:' + d[1]).join(' ') + ' } ?i wdt:' + (tv ? 'P4983' : 'P4947') + ' "' + id + '"; ?p ?v }';
+  let r;
+  try { r = UrlFetchApp.fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { muteHttpExceptions: true }); }
+  catch (e) { return {}; }
+  if (r.getResponseCode() !== 200) return {}; // ilyenkor marad a kereső vagy a TMDB oldala
+  const sorok = JSON.parse(r.getContentText()).results.bindings, ki = {};
+  DIREKT.forEach(d => {
+    const t = sorok.find(s => s.p.value.split('/').pop() === d[1] && d[2].test(s.v.value));
+    if (t && !ki[d[0]]) ki[d[0]] = d[3] + t.v.value;
+  });
+  c.put(kulcs, JSON.stringify(ki), 43200);
+  return ki;
+}
 /** Az előfizetéssel vagy ingyen nézhető szolgáltatók vesszővel elválasztva, vagy kötőjel, ha nincs ilyen. */
 function streamSzoveg_(h) { return h.elofizetes.filter((x, i, t) => t.indexOf(x) === i).join(', ') || '-'; }
-/** Legfeljebb 10 film vagy sorozat streamingadatát frissíti egyszerre. */
+/** Legfeljebb 10 film vagy sorozat streamingadatát frissíti egyszerre, és pótolja a hiányzó szereplőket. */
 function stream_(a) {
   const kell = (Array.isArray(a.ids) ? a.ids : []).slice(0, 10).map(String), l = lap_(), uj = {};
-  lista0_(l).filter(f => kell.indexOf(f.id) >= 0 && f.tmdb).forEach(f => { uj[f.id] = streamSzoveg_(hol_({ tmdb: f.tmdb, type: f.type })); });
+  lista0_(l).filter(f => kell.indexOf(f.id) >= 0 && f.tmdb).forEach(f => {
+    const h = hol_({ tmdb: f.tmdb, type: f.type });
+    uj[f.id] = { stream: streamSzoveg_(h), cast: f.cast || h.szereplok || '-' };
+  });
   return zarral_(() => {
-    lista0_(l).forEach((f, i) => { if (uj[f.id] && uj[f.id] !== f.stream) l.getRange(i + 2, MEZOK.indexOf('stream') + 1).setValue(szoveg_(uj[f.id])); });
+    lista0_(l).forEach((f, i) => {
+      const u = uj[f.id];
+      if (!u) return;
+      if (f.cast) u.cast = f.cast; // közben kézzel kitöltötték
+      ['stream', 'cast'].forEach(k => { if (u[k] !== f[k]) l.getRange(i + 2, MEZOK.indexOf(k) + 1).setValue(szoveg_(u[k])); });
+    });
     return uj;
   });
 }

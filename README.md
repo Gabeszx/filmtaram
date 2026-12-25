@@ -5,6 +5,8 @@ az éles `/exec` telepítés beágyazva.
 
 A filmek és a sorozatok külön fülön vannak. A táblázatban a Típus oszlop különbözteti meg őket (filmnél üres).
 
+A filmadatok, a szereplők és a streamingkínálat a TMDB-ről jönnek, a közvetlen streaminglinkek a Wikidatáról.
+
 Megnyitás: https://gabeszx.github.io/filmtaram/
 
 Az appba a tulajdonos a Google-fiókjával lép be. A TMDB-kulcs és a tartalék jelszó az Apps Script script-tulajdonságai között van,
